@@ -1,0 +1,122 @@
+import type {
+  DynamicCategories,
+  NotificationPreferences,
+  ReceiptPrefixes,
+  UserPermissions,
+  UserRole,
+} from '../types/wms';
+
+export const DEFAULT_PREFIXES: ReceiptPrefixes = {
+  inward: 'INW',
+  dispatch: 'DSP',
+  payment: 'PAY',
+  transfer: 'TRF',
+  storage: 'STG',
+  adjustment: 'ADJ',
+  party: 'PTY',
+  supplier: 'SUP',
+};
+
+export const DEFAULT_CATEGORIES: DynamicCategories = {
+  itemCategories: ['Paper & Stationery', 'Textiles', 'FMCG', 'Electronics', 'Machinery', 'Chemicals', 'General'],
+  units: ['Carton', 'Box', 'Piece', 'Pallet', 'Bag', 'Roll', 'Kg', 'Ton'],
+  inwardExpenseCategories: ['Unloading Charges', 'Labour Charges', 'Forklift Charges', 'Crane / Equipment', 'Other Charges'],
+  outwardExpenseCategories: ['Loading Charges', 'Labour Charges', 'Forklift Charges', 'Vehicle Handling', 'Other Charges'],
+  incomeCategories: ['Unloading Charges', 'Loading Charges', 'Storage Charges', 'Handling Charges', 'Other Warehouse Services'],
+  businessExpenseCategories: [
+    'Warehouse Rent',
+    'Electricity Bills',
+    'Employee Salaries',
+    'Labour Expenses',
+    'Maintenance',
+    'Equipment Expenses',
+    'Transportation',
+    'Other Expenses',
+  ],
+  paymentMethods: ['cash', 'bank_transfer', 'cheque', 'other'],
+};
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  expiryAlerts: true,
+  lowActivityAlerts: true,
+  paymentAlerts: true,
+  securityAlerts: true,
+};
+
+export const DEFAULT_ADMIN_PERMISSIONS: UserPermissions = {
+  createReceipts: true,
+  editReceipts: true,
+  cancelRecords: true,
+  stockAdjustments: true,
+  paymentCollection: true,
+  viewFinancials: true,
+  exportReports: true,
+  manageSettings: true,
+  manageSecurity: true,
+  manageBackup: true,
+};
+
+export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, UserPermissions> = {
+  super_admin: DEFAULT_ADMIN_PERMISSIONS,
+  company_admin: DEFAULT_ADMIN_PERMISSIONS,
+  warehouse_manager: {
+    createReceipts: true,
+    editReceipts: true,
+    cancelRecords: true,
+    stockAdjustments: true,
+    paymentCollection: false,
+    viewFinancials: true,
+    exportReports: true,
+    manageSettings: true,
+    manageSecurity: false,
+    manageBackup: false,
+  },
+  accountant: {
+    createReceipts: false,
+    editReceipts: false,
+    cancelRecords: false,
+    stockAdjustments: false,
+    paymentCollection: true,
+    viewFinancials: true,
+    exportReports: true,
+    manageSettings: false,
+    manageSecurity: false,
+    manageBackup: false,
+  },
+  inward_operator: {
+    createReceipts: true,
+    editReceipts: true,
+    cancelRecords: false,
+    stockAdjustments: false,
+    paymentCollection: false,
+    viewFinancials: false,
+    exportReports: true,
+    manageSettings: false,
+    manageSecurity: false,
+    manageBackup: false,
+  },
+  dispatch_operator: {
+    createReceipts: true,
+    editReceipts: false,
+    cancelRecords: false,
+    stockAdjustments: false,
+    paymentCollection: false,
+    viewFinancials: false,
+    exportReports: true,
+    manageSettings: false,
+    manageSecurity: false,
+    manageBackup: false,
+  },
+  viewer: {
+    createReceipts: false,
+    editReceipts: false,
+    cancelRecords: false,
+    stockAdjustments: false,
+    paymentCollection: false,
+    viewFinancials: false,
+    exportReports: true,
+    manageSettings: false,
+    manageSecurity: false,
+    manageBackup: false,
+  },
+};

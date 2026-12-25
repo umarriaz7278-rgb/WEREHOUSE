@@ -1,0 +1,554 @@
+import React, { useMemo, useState } from 'react';
+import { Building2, Copy, KeyRound, Plus, ShieldCheck, Ticket } from 'lucide-react';
+import { Card, Modal, PageHeader, StatusBadge } from '../components/ui/Primitives';
+import { useWms } from '../context/WmsContext';
+import { appendActivity, createInvitationLink, getCompanySubscriptionStatus, saveDatabase } from '../services/wmsStore';
+import type { SubscriptionPlan } from '../types/wms';
+import { hashPassword } from '../utils/crypto';
+import { formatCurrency, formatDate, todayIsoDate } from '../utils/formatters';
+
+export const SuperAdminModule: React.FC = () => {
+  const { db, setDb, currentUser, t, notify, confirmAction } = useWms();
+  const [tab, setTab] = useState<'overview' | 'companies' | 'invitations' | 'subscriptions'>('overview');
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [companyNameHint, setCompanyNameHint] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [planName, setPlanName] = useState<SubscriptionPlan>('monthly');
+  const [planDays, setPlanDays] = useState('30');
+  const [planAmount, setPlanAmount] = useState('120');
+  const [allowAdditionalUsers, setAllowAdditionalUsers] = useState(false);
+  const [maxUsers, setMaxUsers] = useState('5');
+  const [maxUses, setMaxUses] = useState('1');
+  const [expiresInDays, setExpiresInDays] = useState('7');
+
+  const [resetTargetCompanyId, setResetTargetCompanyId] = useState<string | null>(null);
+  const [newAdminPass, setNewAdminPass] = useState('');
+
+  const metrics = useMemo(() => {
+    const today = todayIsoDate();
+    const todayMs = new Date(today).getTime();
+    const totalCompanies = db.companies.length;
+    const activeCustomers = db.companies.filter((c) => c.status === 'active').length;
+    const suspendedCustomers = db.companies.filter((c) => c.status !== 'active').length;
+
+    const activeSubs = db.subscriptions.filter(
+      (s) => s.isEnabled && s.status === 'active' && s.expiryDate >= today
+    ).length;
+    const expiredSubs = db.subscriptions.filter(
+      (s) => s.expiryDate < today || s.status === 'expired'
+    ).length;
+    const revenue = db.subscriptions.reduce((sum, s) => sum + s.amount, 0);
+
+    const expiringSoon = db.subscriptions.filter((s) => {
+      const diff = (new Date(s.expiryDate).getTime() - todayMs) / (1000 * 60 * 60 * 24);
+      return diff >= 0 && diff <= 14;
+    });
+
+    return { totalCompanies, activeCustomers, suspendedCustomers, activeSubs, expiredSubs, revenue, expiringSoon };
+  }, [db.companies, db.subscriptions]);
+
+  if (currentUser?.role !== 'super_admin') {
+    return (
+      <Card>
+        <p className="text-xs text-rose-600">Access denied. Super Admin privileges required.</p>
+      </Card>
+    );
+  }
+
+  const handleGenerateInvite = (e: React.FormEvent) => {
+    e.preventDefault();
+    const { db: next, invitation } = createInvitationLink(db, currentUser, {
+      companyNameHint,
+      customerEmail,
+      customerPhone,
+      planName,
+      planDays: Number(planDays) || 30,
+      planAmount: Number(planAmount) || 0,
+      allowAdditionalUsers,
+      maxUsers: Number(maxUsers) || 1,
+      maxUses: Number(maxUses) || 1,
+      expiresInDays: Number(expiresInDays) || 7,
+    });
+    setDb(next);
+    setInviteOpen(false);
+    const link = `${window.location.origin}/?invite=${invitation.token}`;
+    navigator.clipboard?.writeText(link).catch(() => {});
+    notify('success', 'Invitation link generated & copied to clipboard.');
+  };
+
+  const toggleCompanyStatus = (companyId: string, status: 'active' | 'inactive' | 'suspended') => {
+    let next = {
+      ...db,
+      companies: db.companies.map((c) => (c.id === companyId ? { ...c, status } : c)),
+    };
+    next = appendActivity(next, currentUser, 'Super Admin', 'COMPANY_STATUS', `Changed company ${companyId} status to ${status}`, null);
+    saveDatabase(next);
+    setDb(next);
+    notify('success', `Company status updated to ${status}.`);
+  };
+
+  const toggleAllowAdditionalUsers = (companyId: string, currentVal: boolean) => {
+    let next = {
+      ...db,
+      companies: db.companies.map((c) =>
+        c.id === companyId ? { ...c, allowAdditionalUsers: !currentVal, maxUsers: !currentVal ? Math.max(5, c.maxUsers) : 1 } : c
+      ),
+    };
+    next = appendActivity(
+      next,
+      currentUser,
+      'Super Admin',
+      'USER_LIMIT_POLICY',
+      `Set allowAdditionalUsers=${!currentVal} for company ${companyId}`,
+      null
+    );
+    saveDatabase(next);
+    setDb(next);
+    notify('success', 'Customer user-creation permission updated.');
+  };
+
+  const extendSubscription = (subId: string, days: number) => {
+    const sub = db.subscriptions.find((s) => s.id === subId);
+    if (!sub) return;
+    const base = new Date(sub.expiryDate) > new Date() ? new Date(sub.expiryDate) : new Date();
+    base.setDate(base.getDate() + days);
+    const nextDate = base.toISOString().slice(0, 10);
+    let next = {
+      ...db,
+      subscriptions: db.subscriptions.map((s) =>
+        s.id === subId ? { ...s, expiryDate: nextDate, status: 'active' as const, isEnabled: true } : s
+      ),
+    };
+    next = appendActivity(next, currentUser, 'Super Admin', 'EXTEND_SUBSCRIPTION', `Extended subscription ${subId} by ${days} days to ${nextDate}`, null);
+    saveDatabase(next);
+    setDb(next);
+    notify('success', `Subscription extended to ${nextDate}.`);
+  };
+
+  const toggleSubscriptionEnabled = (subId: string, currentEnabled: boolean) => {
+    let next = {
+      ...db,
+      subscriptions: db.subscriptions.map((s) =>
+        s.id === subId
+          ? { ...s, isEnabled: !currentEnabled, status: !currentEnabled ? ('active' as const) : ('suspended' as const) }
+          : s
+      ),
+    };
+    next = appendActivity(next, currentUser, 'Super Admin', 'TOGGLE_SUBSCRIPTION', `Set subscription ${subId} enabled=${!currentEnabled}`, null);
+    saveDatabase(next);
+    setDb(next);
+    notify('success', !currentEnabled ? 'Subscription turned ON.' : 'Subscription turned OFF.');
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTargetCompanyId) return;
+    const { hash, salt } = await hashPassword(newAdminPass);
+    let next = {
+      ...db,
+      users: db.users.map((u) =>
+        u.companyId === resetTargetCompanyId && u.role === 'company_admin'
+          ? { ...u, passwordHash: hash, passwordSalt: salt }
+          : u
+      ),
+    };
+    next = appendActivity(next, currentUser, 'Super Admin', 'RESET_PASSWORD', `Reset admin password for company ${resetTargetCompanyId}`, null);
+    saveDatabase(next);
+    setDb(next);
+    setResetTargetCompanyId(null);
+    setNewAdminPass('');
+    notify('success', 'Customer admin password reset securely.');
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={t('saas', 'title')}
+        subtitle={t('saas', 'subtitle')}
+        actions={
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#172d4f]"
+          >
+            <Ticket className="h-3.5 w-3.5" /> {t('saas', 'generateInvite')}
+          </button>
+        }
+      />
+
+      {/* SaaS Metrics */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+        {[
+          { label: t('saas', 'totalCompanies'), val: metrics.totalCompanies },
+          { label: t('saas', 'activeCustomers'), val: metrics.activeCustomers },
+          { label: t('saas', 'suspendedCustomers'), val: metrics.suspendedCustomers },
+          { label: t('saas', 'activeSubscriptions'), val: metrics.activeSubs },
+          { label: t('saas', 'expiredSubscriptions'), val: metrics.expiredSubs },
+          { label: t('saas', 'subscriptionRevenue'), val: formatCurrency(metrics.revenue, 'USD') },
+        ].map((m, i) => (
+          <div key={i} className="rounded-lg border border-slate-200 bg-white p-3.5">
+            <div className="text-[11px] text-slate-500">{m.label}</div>
+            <div className="mt-1.5 text-lg font-bold tabular-nums text-slate-900">{m.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
+        {(['overview', 'companies', 'invitations', 'subscriptions'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+              tab === k ? 'bg-[#0f1e36] text-white' : 'border border-slate-200 bg-white text-slate-600'
+            }`}
+          >
+            {t('saas', k === 'overview' ? 'tabOverview' : k === 'companies' ? 'tabCompanies' : k === 'invitations' ? 'tabInvitations' : 'tabSubscriptions')}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'overview' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card title="Subscription Expiry Notifications (Next 14 Days)">
+            {metrics.expiringSoon.length === 0 ? (
+              <p className="text-xs text-slate-400">No subscriptions expiring within the next 14 days.</p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {metrics.expiringSoon.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between rounded bg-amber-50 px-3 py-2 text-amber-900">
+                    <span>{db.companies.find((c) => c.id === s.companyId)?.name}</span>
+                    <span className="font-semibold">Expires {s.expiryDate}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Recent SaaS Platform Activity">
+            <ul className="space-y-2 text-xs">
+              {db.activityLogs.slice(0, 6).map((a) => (
+                <li key={a.id} className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                  <div>
+                    <span className="font-medium text-slate-800">{a.username}</span> — {a.details}
+                  </div>
+                  <span className="text-[10px] text-slate-400">{formatDate(a.createdAt, 'YYYY-MM-DD', true)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
+
+      {tab === 'companies' && (
+        <Card title="Customer Account Management">
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-3 py-2 text-start font-medium">Code</th>
+                  <th className="px-3 py-2 text-start font-medium">Company</th>
+                  <th className="px-3 py-2 text-start font-medium">Contact</th>
+                  <th className="px-3 py-2 text-center font-medium">Subscription</th>
+                  <th className="px-3 py-2 text-center font-medium">{t('saas', 'allowUsers')}</th>
+                  <th className="px-3 py-2 text-center font-medium">{t('app', 'status')}</th>
+                  <th className="px-3 py-2 text-end font-medium">{t('app', 'actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {db.companies.map((c) => {
+                  const sub = getCompanySubscriptionStatus(db, c.id).subscription;
+                  return (
+                    <tr key={c.id}>
+                      <td className="px-3 py-2 font-mono font-semibold">{c.companyCode}</td>
+                      <td className="px-3 py-2 font-semibold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5 text-slate-400" /> {c.name}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">{c.phone} • {c.email}</td>
+                      <td className="px-3 py-2 text-center">
+                        <StatusBadge status={sub?.status ?? 'inactive'} />
+                        <div className="text-[10px] text-slate-400">{sub?.expiryDate}</div>
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => toggleAllowAdditionalUsers(c.id, c.allowAdditionalUsers)}
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                            c.allowAdditionalUsers ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {c.allowAdditionalUsers ? `Enabled (${c.maxUsers})` : 'Locked (1)'}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 text-center"><StatusBadge status={c.status} /></td>
+                      <td className="px-3 py-2 text-end">
+                        <div className="inline-flex gap-1">
+                          {c.status === 'active' ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                confirmAction({
+                                  title: 'Suspend Customer',
+                                  danger: true,
+                                  message: `Suspend ${c.name}? Users from this company will not be able to sign in.`,
+                                  onConfirm: () => toggleCompanyStatus(c.id, 'suspended'),
+                                })
+                              }
+                              className="rounded border border-rose-200 px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-50"
+                            >
+                              {t('saas', 'suspend')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleCompanyStatus(c.id, 'active')}
+                              className="rounded border border-emerald-200 px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                            >
+                              {t('saas', 'activate')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTargetCompanyId(c.id);
+                              setNewAdminPass('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                          >
+                            <KeyRound className="h-3 w-3" /> Reset PW
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {tab === 'invitations' && (
+        <Card title="Customer Onboarding Invitation Links">
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-3 py-2 text-start font-medium">Token</th>
+                  <th className="px-3 py-2 text-start font-medium">Customer Hint</th>
+                  <th className="px-3 py-2 text-start font-medium">Plan</th>
+                  <th className="px-3 py-2 text-center font-medium">Uses</th>
+                  <th className="px-3 py-2 text-start font-medium">Expires</th>
+                  <th className="px-3 py-2 text-center font-medium">Status</th>
+                  <th className="px-3 py-2 text-end font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {db.invitationLinks.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-3 py-8 text-center text-slate-400">No invitation links generated yet.</td>
+                  </tr>
+                ) : (
+                  db.invitationLinks.map((inv) => {
+                    const link = `${window.location.origin}/?invite=${inv.token}`;
+                    return (
+                      <tr key={inv.id}>
+                        <td className="px-3 py-2 font-mono text-[11px]">{inv.token.slice(0, 12)}...</td>
+                        <td className="px-3 py-2 font-medium">{inv.companyNameHint || inv.customerEmail || 'General Invite'}</td>
+                        <td className="px-3 py-2 uppercase">{inv.planName} ({inv.planDays}d)</td>
+                        <td className="px-3 py-2 text-center tabular-nums">{inv.usedCount} / {inv.maxUses}</td>
+                        <td className="px-3 py-2 text-slate-600">{formatDate(inv.expiresAt)}</td>
+                        <td className="px-3 py-2 text-center">
+                          <StatusBadge status={inv.isActive ? 'active' : 'cancelled'} />
+                        </td>
+                        <td className="px-3 py-2 text-end">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(link);
+                                notify('success', 'Invitation link copied!');
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                            >
+                              <Copy className="h-3 w-3" /> Copy Link
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = {
+                                  ...db,
+                                  invitationLinks: db.invitationLinks.map((x) =>
+                                    x.id === inv.id ? { ...x, isActive: !x.isActive } : x
+                                  ),
+                                };
+                                saveDatabase(next);
+                                setDb(next);
+                              }}
+                              className="rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                            >
+                              {inv.isActive ? t('saas', 'revoke') : t('saas', 'activate')}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {tab === 'subscriptions' && (
+        <Card title="Subscription Management">
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-3 py-2 text-start font-medium">Company</th>
+                  <th className="px-3 py-2 text-start font-medium">Plan</th>
+                  <th className="px-3 py-2 text-start font-medium">Start</th>
+                  <th className="px-3 py-2 text-start font-medium">Expiry</th>
+                  <th className="px-3 py-2 text-end font-medium">Amount</th>
+                  <th className="px-3 py-2 text-center font-medium">Status</th>
+                  <th className="px-3 py-2 text-end font-medium">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {db.subscriptions.map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-3 py-2 font-semibold">{db.companies.find((c) => c.id === s.companyId)?.name}</td>
+                    <td className="px-3 py-2 uppercase">{s.planName}</td>
+                    <td className="px-3 py-2">{s.startDate}</td>
+                    <td className="px-3 py-2 font-semibold">{s.expiryDate}</td>
+                    <td className="px-3 py-2 text-end tabular-nums">{formatCurrency(s.amount, s.currency)}</td>
+                    <td className="px-3 py-2 text-center"><StatusBadge status={s.isEnabled ? s.status : 'suspended'} /></td>
+                    <td className="px-3 py-2 text-end">
+                      <div className="inline-flex gap-1">
+                        <button type="button" onClick={() => extendSubscription(s.id, 30)} className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50">
+                          {t('saas', 'extend30')}
+                        </button>
+                        <button type="button" onClick={() => extendSubscription(s.id, 365)} className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50">
+                          {t('saas', 'extend365')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSubscriptionEnabled(s.id, s.isEnabled)}
+                          className={`rounded border px-2 py-1 text-[11px] font-medium ${
+                            s.isEnabled ? 'border-rose-200 text-rose-700' : 'border-emerald-200 text-emerald-700'
+                          }`}
+                        >
+                          {s.isEnabled ? 'Turn OFF' : 'Turn ON'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title={t('saas', 'generateInvite')} size="md">
+        <form onSubmit={handleGenerateInvite} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">Customer / Company Hint</label>
+            <input type="text" placeholder="e.g. Crescent Cargo Logistics" value={companyNameHint} onChange={(e) => setCompanyNameHint(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Customer Email</label>
+              <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">WhatsApp / Phone</label>
+              <input type="text" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Plan</label>
+              <select
+                value={planName}
+                onChange={(e) => {
+                  const val = e.target.value as SubscriptionPlan;
+                  setPlanName(val);
+                  if (val === 'monthly') setPlanDays('30');
+                  if (val === 'yearly') setPlanDays('365');
+                }}
+                className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs"
+              >
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Plan Days</label>
+              <input type="number" min="1" value={planDays} onChange={(e) => setPlanDays(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Amount (USD)</label>
+              <input type="number" min="0" value={planAmount} onChange={(e) => setPlanAmount(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Link Expiry (Days)</label>
+              <input type="number" min="1" value={expiresInDays} onChange={(e) => setExpiresInDays(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Max Uses</label>
+              <input type="number" min="1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between rounded bg-slate-50 px-3 py-2 text-xs">
+            <label className="flex items-center gap-2 font-medium text-slate-700">
+              <input type="checkbox" checked={allowAdditionalUsers} onChange={(e) => setAllowAdditionalUsers(e.target.checked)} />
+              Allow Customer to Create Additional Users
+            </label>
+            {allowAdditionalUsers && (
+              <input type="number" min="2" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} className="h-7 w-20 rounded border border-slate-300 px-2 text-xs" />
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setInviteOpen(false)} className="rounded-md border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700">{t('app', 'cancel')}</button>
+            <button type="submit" className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-4 py-2 text-xs font-medium text-white">
+              <Plus className="h-3.5 w-3.5" /> Generate & Copy Link
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(resetTargetCompanyId)} onClose={() => setResetTargetCompanyId(null)} title={t('saas', 'resetPassword')} size="md">
+        <form onSubmit={handleResetPassword} className="space-y-3">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            Enter a new temporary password for the company administrator.
+          </div>
+          <input
+            type="password"
+            required
+            minLength={6}
+            placeholder="New password (min 6 chars)"
+            value={newAdminPass}
+            onChange={(e) => setNewAdminPass(e.target.value)}
+            className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setResetTargetCompanyId(null)} className="rounded-md border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700">{t('app', 'cancel')}</button>
+            <button type="submit" className="rounded-md bg-[#0f1e36] px-4 py-2 text-xs font-medium text-white">{t('app', 'update')}</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

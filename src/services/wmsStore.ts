@@ -41,6 +41,7 @@ import type {
 } from '../types/wms';
 import { computePayloadChecksum, generateSecureToken, hashPassword, verifyPassword } from '../utils/crypto';
 import { createId, daysBetweenInclusive, nextSequentialCode, todayIsoDate } from '../utils/formatters';
+import { isCloudMode } from './supabaseClient';
 
 const STORAGE_KEY = 'vault_wms_database_v1';
 
@@ -192,6 +193,7 @@ export async function initializeDatabase(): Promise<WMSDatabase> {
 }
 
 export function saveDatabase(db: WMSDatabase): void {
+  if (isCloudMode()) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
 }
 

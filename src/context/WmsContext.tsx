@@ -17,6 +17,14 @@ import type {
   WMSDatabase,
 } from '../types/wms';
 import { DEFAULT_ADMIN_PERMISSIONS } from '../services/defaults';
+import { isCloudMode } from '../services/supabaseClient';
+import {
+  loadAuthenticatedWorkspace,
+  saveAuthenticatedWorkspace,
+  saveSuperAdminWorkspace,
+  signInToSupabase,
+  signOutFromSupabase,
+} from '../services/supabaseWmsStore';
 
 export interface ToastMessage {
   id: string;
@@ -65,7 +73,9 @@ const LANG_KEY = 'vault_wms_language';
 export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
   const [db, setDbState] = useState<WMSDatabase>(createEmptyDatabase);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(() => localStorage.getItem(SESSION_KEY));
+  const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
+    isCloudMode() ? null : localStorage.getItem(SESSION_KEY)
+  );
   const [impersonatedCompanyId, setImpersonatedCompanyId] = useState<string | null>(null);
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_KEY);
@@ -76,10 +86,32 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [confirmState, setConfirmState] = useState<ConfirmOptions | null>(null);
 
   useEffect(() => {
-    initializeDatabase().then((loaded) => {
-      setDbState(loaded);
-      setReady(true);
-    });
+    let cancelled = false;
+    const initialize = async () => {
+      try {
+        if (isCloudMode()) {
+          const loaded = await loadAuthenticatedWorkspace();
+          if (cancelled) return;
+          if (loaded) {
+            setDbState(loaded.database);
+            setCurrentUserId(loaded.user.id);
+          } else {
+            setDbState(createEmptyDatabase());
+          }
+        } else {
+          setDbState(await initializeDatabase());
+        }
+      } catch (error) {
+        console.error('Failed to initialize the WMS workspace.', error);
+        if (!cancelled) setDbState(createEmptyDatabase());
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    };
+    void initialize();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -111,12 +143,30 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setDb = (next: WMSDatabase) => {
     saveDatabase(next);
     setDbState(next);
+    if (isCloudMode() && currentUser) {
+      const persist = currentUser.role === 'super_admin'
+        ? saveSuperAdminWorkspace(next)
+        : saveAuthenticatedWorkspace(next, currentUser);
+      void persist.catch((error: unknown) => {
+        console.error('Failed to save the WMS workspace to Supabase.', error);
+        notify('error', 'Cloud save failed. Please retry before leaving this page.');
+      });
+    }
   };
 
   const updateDb = (updater: (prev: WMSDatabase) => WMSDatabase) => {
     setDbState((prev) => {
       const next = updater(prev);
       saveDatabase(next);
+      if (isCloudMode() && currentUser) {
+        const persist = currentUser.role === 'super_admin'
+          ? saveSuperAdminWorkspace(next)
+          : saveAuthenticatedWorkspace(next, currentUser);
+        void persist.catch((error: unknown) => {
+          console.error('Failed to save the WMS workspace to Supabase.', error);
+          notify('error', 'Cloud save failed. Please retry before leaving this page.');
+        });
+      }
       return next;
     });
   };
@@ -134,6 +184,21 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signIn = async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    if (isCloudMode()) {
+      try {
+        const loaded = await signInToSupabase(identifier, password);
+        setDbState(loaded.database);
+        setCurrentUserId(loaded.user.id);
+        setUnlockedModules(new Set());
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : t('auth', 'invalidCredentials'),
+        };
+      }
+    }
+
     const res = await authenticateUser(db, identifier, password);
     if (!res.ok) {
       return { ok: false, error: t('auth', res.errorKey) };
@@ -146,6 +211,7 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signInDirectUser = (user: SaaSUser, nextDb: WMSDatabase) => {
+    if (isCloudMode()) return;
     setDbState(nextDb);
     setCurrentUserId(user.id);
     localStorage.setItem(SESSION_KEY, user.id);
@@ -153,6 +219,17 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOut = () => {
+    if (isCloudMode()) {
+      void signOutFromSupabase().catch((error: unknown) => {
+        console.error('Failed to sign out from Supabase.', error);
+      });
+      setDbState(createEmptyDatabase());
+      setCurrentUserId(null);
+      setImpersonatedCompanyId(null);
+      setUnlockedModules(new Set());
+      return;
+    }
+
     if (currentUser) {
       const next = appendActivity(db, currentUser, 'Auth', 'LOGOUT', `User ${currentUser.username} signed out.`);
       setDb(next);

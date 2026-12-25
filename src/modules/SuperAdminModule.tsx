@@ -3,6 +3,8 @@ import { Building2, Copy, KeyRound, Plus, ShieldCheck, Ticket } from 'lucide-rea
 import { Card, Modal, PageHeader, StatusBadge } from '../components/ui/Primitives';
 import { useWms } from '../context/WmsContext';
 import { appendActivity, createInvitationLink, getCompanySubscriptionStatus, saveDatabase } from '../services/wmsStore';
+import { getSupabaseClient, isCloudMode } from '../services/supabaseClient';
+import { loadAuthenticatedWorkspace } from '../services/supabaseWmsStore';
 import type { SubscriptionPlan } from '../types/wms';
 import { hashPassword } from '../utils/crypto';
 import { formatCurrency, formatDate, todayIsoDate } from '../utils/formatters';
@@ -13,6 +15,10 @@ export const SuperAdminModule: React.FC = () => {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [companyNameHint, setCompanyNameHint] = useState('');
+  const [clientUsername, setClientUsername] = useState('');
+  const [clientFullName, setClientFullName] = useState('');
+  const [clientPassword, setClientPassword] = useState('');
+  const [provisioningBusy, setProvisioningBusy] = useState(false);
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [planName, setPlanName] = useState<SubscriptionPlan>('monthly');
@@ -57,8 +63,47 @@ export const SuperAdminModule: React.FC = () => {
     );
   }
 
-  const handleGenerateInvite = (e: React.FormEvent) => {
+  const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCloudMode()) {
+      const client = getSupabaseClient();
+      if (!client || clientPassword.length < 12) {
+        notify('error', 'Use a password with at least 12 characters.');
+        return;
+      }
+
+      setProvisioningBusy(true);
+      try {
+        const { error } = await client.functions.invoke('provision-client', {
+          body: {
+            companyName: companyNameHint,
+            username: clientUsername,
+            fullName: clientFullName,
+            password: clientPassword,
+            email: customerEmail,
+            phone: customerPhone,
+            planName,
+            planDays: Number(planDays) || 30,
+            planAmount: Number(planAmount) || 0,
+            allowAdditionalUsers,
+            maxUsers: Number(maxUsers) || 1,
+          },
+        });
+        if (error) throw error;
+
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        setInviteOpen(false);
+        setClientPassword('');
+        notify('success', `Client ${clientUsername} created. Share the login details securely.`);
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Client account could not be created.');
+      } finally {
+        setProvisioningBusy(false);
+      }
+      return;
+    }
+
     const { db: next, invitation } = createInvitationLink(db, currentUser, {
       companyNameHint,
       customerEmail,
@@ -145,6 +190,27 @@ export const SuperAdminModule: React.FC = () => {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTargetCompanyId) return;
+    if (isCloudMode()) {
+      const client = getSupabaseClient();
+      if (!client) return;
+      try {
+        const { error } = await client.functions.invoke('provision-client', {
+          body: {
+            action: 'reset_password',
+            companyId: resetTargetCompanyId,
+            password: newAdminPass,
+          },
+        });
+        if (error) throw error;
+        setResetTargetCompanyId(null);
+        setNewAdminPass('');
+        notify('success', 'Client password was reset.');
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Password could not be reset.');
+      }
+      return;
+    }
+
     const { hash, salt } = await hashPassword(newAdminPass);
     let next = {
       ...db,
@@ -173,7 +239,7 @@ export const SuperAdminModule: React.FC = () => {
             onClick={() => setInviteOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#172d4f]"
           >
-            <Ticket className="h-3.5 w-3.5" /> {t('saas', 'generateInvite')}
+            <Ticket className="h-3.5 w-3.5" /> {isCloudMode() ? 'Add Client' : t('saas', 'generateInvite')}
           </button>
         }
       />
@@ -197,7 +263,9 @@ export const SuperAdminModule: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {(['overview', 'companies', 'invitations', 'subscriptions'] as const).map((k) => (
+        {(['overview', 'companies', 'invitations', 'subscriptions'] as const)
+          .filter((k) => !isCloudMode() || k !== 'invitations')
+          .map((k) => (
           <button
             key={k}
             type="button"
@@ -333,7 +401,7 @@ export const SuperAdminModule: React.FC = () => {
         </Card>
       )}
 
-      {tab === 'invitations' && (
+      {tab === 'invitations' && !isCloudMode() && (
         <Card title="Customer Onboarding Invitation Links">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
@@ -457,12 +525,28 @@ export const SuperAdminModule: React.FC = () => {
         </Card>
       )}
 
-      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title={t('saas', 'generateInvite')} size="md">
+      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title={isCloudMode() ? 'Create Client Account' : t('saas', 'generateInvite')} size="md">
         <form onSubmit={handleGenerateInvite} className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Customer / Company Hint</label>
-            <input type="text" placeholder="e.g. Crescent Cargo Logistics" value={companyNameHint} onChange={(e) => setCompanyNameHint(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+            <label className="mb-1 block text-xs font-medium text-slate-700">Company Name</label>
+            <input type="text" required placeholder="e.g. Crescent Cargo Logistics" value={companyNameHint} onChange={(e) => setCompanyNameHint(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
           </div>
+          {isCloudMode() && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Client Username</label>
+                <input type="text" required minLength={3} maxLength={32} pattern="[A-Za-z0-9._-]+" value={clientUsername} onChange={(e) => setClientUsername(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Client Admin Name</label>
+                <input type="text" required value={clientFullName} onChange={(e) => setClientFullName(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700">Initial Password (12+ characters)</label>
+                <input type="password" required minLength={12} autoComplete="new-password" value={clientPassword} onChange={(e) => setClientPassword(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">Customer Email</label>
@@ -496,11 +580,11 @@ export const SuperAdminModule: React.FC = () => {
               <input type="number" min="1" value={planDays} onChange={(e) => setPlanDays(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Amount (USD)</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Amount ({isCloudMode() ? 'PKR' : 'USD'})</label>
               <input type="number" min="0" value={planAmount} onChange={(e) => setPlanAmount(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          {!isCloudMode() && <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">Link Expiry (Days)</label>
               <input type="number" min="1" value={expiresInDays} onChange={(e) => setExpiresInDays(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
@@ -509,8 +593,8 @@ export const SuperAdminModule: React.FC = () => {
               <label className="mb-1 block text-xs font-medium text-slate-700">Max Uses</label>
               <input type="number" min="1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
             </div>
-          </div>
-          <div className="flex items-center justify-between rounded bg-slate-50 px-3 py-2 text-xs">
+          </div>}
+          {!isCloudMode() && <div className="flex items-center justify-between rounded bg-slate-50 px-3 py-2 text-xs">
             <label className="flex items-center gap-2 font-medium text-slate-700">
               <input type="checkbox" checked={allowAdditionalUsers} onChange={(e) => setAllowAdditionalUsers(e.target.checked)} />
               Allow Customer to Create Additional Users
@@ -518,11 +602,11 @@ export const SuperAdminModule: React.FC = () => {
             {allowAdditionalUsers && (
               <input type="number" min="2" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} className="h-7 w-20 rounded border border-slate-300 px-2 text-xs" />
             )}
-          </div>
+          </div>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setInviteOpen(false)} className="rounded-md border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700">{t('app', 'cancel')}</button>
-            <button type="submit" className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-4 py-2 text-xs font-medium text-white">
-              <Plus className="h-3.5 w-3.5" /> Generate & Copy Link
+            <button type="submit" disabled={provisioningBusy} className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-4 py-2 text-xs font-medium text-white disabled:opacity-60">
+              <Plus className="h-3.5 w-3.5" /> {isCloudMode() ? (provisioningBusy ? 'Creating...' : 'Create Client') : 'Generate & Copy Link'}
             </button>
           </div>
         </form>
@@ -537,8 +621,8 @@ export const SuperAdminModule: React.FC = () => {
           <input
             type="password"
             required
-            minLength={6}
-            placeholder="New password (min 6 chars)"
+            minLength={isCloudMode() ? 12 : 6}
+            placeholder={isCloudMode() ? 'New password (min 12 chars)' : 'New password (min 6 chars)'}
             value={newAdminPass}
             onChange={(e) => setNewAdminPass(e.target.value)}
             className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs"

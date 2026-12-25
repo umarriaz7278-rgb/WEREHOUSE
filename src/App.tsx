@@ -16,7 +16,13 @@ import type { ModuleKey } from './types/wms';
 
 const WmsRouter: React.FC = () => {
   const { ready, currentUser } = useWms();
-  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  const [moduleSelection, setModuleSelection] = useState<{ userId: string; module: ModuleKey } | null>(null);
+  const activeModule = moduleSelection && moduleSelection.userId === currentUser?.id
+    ? moduleSelection.module
+    : currentUser?.role === 'super_admin' ? 'super_admin' : 'dashboard';
+  const setActiveModule = (module: ModuleKey) => {
+    if (currentUser) setModuleSelection({ userId: currentUser.id, module });
+  };
   const [subTab, setSubTab] = useState<string | null>(null);
   const [selectedLedgerPartyId, setSelectedLedgerPartyId] = useState<string | null>(null);
   const [preselectedDispatchInwardId, setPreselectedDispatchInwardId] = useState<string | null>(null);

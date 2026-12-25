@@ -7,6 +7,10 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(supabaseUrl && supabaseAnonKey && supabaseUrl.startsWith('https://'));
 }
 
+export function isCloudMode(): boolean {
+  return import.meta.env.PROD || isSupabaseConfigured();
+}
+
 let cachedClient: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {

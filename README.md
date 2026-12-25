@@ -21,9 +21,11 @@ VaultWMS is a third-party logistics (3PL) warehouse custody, operations, and fin
 - **Data Backup & Restore**: Tenant-isolated `.json` backup export with SHA-256 integrity checksum and validated restore.
 - **Super Admin SaaS Console**: Multi-company tenant management, invitation token onboarding links, subscription ON/OFF & expiry management, and per-company user creation control.
 
-## Default Local Credentials
+## Local Practice Credentials (Development Only)
 - **Company Admin**: `admin` / `Admin@1234`
 - **Super Admin**: `superadmin` / `Admin@1234`
+
+These demo accounts are only available in local development without Supabase credentials. Production builds require Supabase authentication and never create demo users.
 
 ## Commands
 ```bash
@@ -33,7 +35,11 @@ npm run build    # Type-check & production Vite build
 npm run lint     # Run oxlint
 ```
 
-## Phase 2: Supabase Setup
-1. Apply `supabase/migrations/001_initial_wms_schema.sql` to your Supabase PostgreSQL project.
-2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-3. Deploy cleanly to Vercel using the included `vercel.json` SPA rewrite configuration.
+## Supabase SaaS Setup
+1. Apply `supabase/migrations/001_initial_wms_schema.sql` once, then apply `supabase/migrations/002_saas_tenant_isolation.sql` in the Supabase SQL Editor.
+2. In Supabase Authentication, create the owner Auth user. Replace the placeholders in `supabase/bootstrap_super_admin.sql` with that user's UUID and profile details, then run the SQL once.
+3. Deploy the `provision-client` Edge Function with the Supabase CLI: `supabase functions deploy provision-client --project-ref slhkeheqrxfjemitcaqf`.
+4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel Project Settings > Environment Variables, then redeploy. The publishable/anon key is intended for the browser; never put a service-role key in Vercel frontend variables.
+5. Sign in as the owner. The app opens the Super Admin console, where client accounts can be created. Clients sign in at the same URL with their username and password.
+
+Each client's operational workspace is stored in its own `company_workspace_state` row and protected by Row Level Security. Auth passwords are managed by Supabase Auth, not stored in the browser or workspace payload.

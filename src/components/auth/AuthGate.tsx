@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Building2, Globe, KeyRound, ShieldCheck, Ticket, Warehouse } from 'lucide-react';
 import { useWms } from '../../context/WmsContext';
 import { registerCompanyViaInvitation } from '../../services/wmsStore';
+import { isCloudMode } from '../../services/supabaseClient';
 
 export const AuthGate: React.FC = () => {
   const { db, signIn, signInDirectUser, language, setLanguage, t, notify } = useWms();
@@ -23,6 +24,7 @@ export const AuthGate: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('');
 
   useEffect(() => {
+    if (isCloudMode()) return;
     const params = new URLSearchParams(window.location.search);
     const urlToken = params.get('invite') || params.get('token');
     if (urlToken) {
@@ -178,7 +180,7 @@ export const AuthGate: React.FC = () => {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="admin or superadmin"
+                    placeholder="Username or email"
                     className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#0f1e36]"
                   />
                 </div>
@@ -203,7 +205,7 @@ export const AuthGate: React.FC = () => {
                 </button>
               </form>
 
-              <div className="mt-5 border-t border-slate-100 pt-4">
+              {!isCloudMode() && <div className="mt-5 border-t border-slate-100 pt-4">
                 <div className="mb-2 text-[11px] font-medium text-slate-500">{t('auth', 'quickAccessTitle')}</div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -229,9 +231,9 @@ export const AuthGate: React.FC = () => {
                     {t('auth', 'superAdminPortal')}
                   </button>
                 </div>
-              </div>
+              </div>}
 
-              <div className="mt-5 text-center">
+              {!isCloudMode() && <div className="mt-5 text-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -243,7 +245,7 @@ export const AuthGate: React.FC = () => {
                   <Ticket className="h-3.5 w-3.5" />
                   {t('auth', 'openInvite')}
                 </button>
-              </div>
+              </div>}
             </>
           ) : (
             <>

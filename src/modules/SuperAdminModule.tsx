@@ -1,17 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Copy, KeyRound, Plus, ShieldCheck, Ticket } from 'lucide-react';
+import { Building2, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
 import { Card, Modal, PageHeader, StatusBadge } from '../components/ui/Primitives';
 import { useWms } from '../context/WmsContext';
 import { appendActivity, createInvitationLink, getCompanySubscriptionStatus, saveDatabase } from '../services/wmsStore';
 import { getSupabaseClient, isCloudMode } from '../services/supabaseClient';
-import { loadAuthenticatedWorkspace } from '../services/supabaseWmsStore';
+import {
+  loadAuthenticatedWorkspace,
+  logSuperAdminActivityInSupabase,
+  updateCompanyStatusInSupabase,
+  updateCompanyUserLimitInSupabase,
+  updateSubscriptionInSupabase,
+} from '../services/supabaseWmsStore';
 import type { SubscriptionPlan } from '../types/wms';
 import { hashPassword } from '../utils/crypto';
 import { formatCurrency, formatDate, todayIsoDate } from '../utils/formatters';
 
 export const SuperAdminModule: React.FC = () => {
   const { db, setDb, currentUser, t, notify, confirmAction } = useWms();
-  const [tab, setTab] = useState<'overview' | 'companies' | 'invitations' | 'subscriptions'>('overview');
+  const [tab, setTab] = useState<'companies' | 'subscriptions' | 'overview' | 'invitations'>('companies');
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [companyNameHint, setCompanyNameHint] = useState('');
@@ -94,7 +102,14 @@ export const SuperAdminModule: React.FC = () => {
         const refreshed = await loadAuthenticatedWorkspace();
         if (refreshed) setDb(refreshed.database);
         setInviteOpen(false);
+        setCompanyNameHint('');
+        setClientUsername('');
+        setClientFullName('');
         setClientPassword('');
+        setCustomerEmail('');
+        setCustomerPhone('');
+        setAllowAdditionalUsers(false);
+        setMaxUsers('5');
         notify('success', `Client ${clientUsername} created. Share the login details securely.`);
       } catch (error) {
         notify('error', error instanceof Error ? error.message : 'Client account could not be created.');
@@ -123,7 +138,42 @@ export const SuperAdminModule: React.FC = () => {
     notify('success', 'Invitation link generated & copied to clipboard.');
   };
 
-  const toggleCompanyStatus = (companyId: string, status: 'active' | 'inactive' | 'suspended') => {
+  const handleRefresh = async () => {
+    if (!isCloudMode()) return;
+    setRefreshing(true);
+    try {
+      const refreshed = await loadAuthenticatedWorkspace();
+      if (refreshed) setDb(refreshed.database);
+      notify('success', 'Client list refreshed.');
+    } catch (error) {
+      notify('error', error instanceof Error ? error.message : 'Failed to refresh clients.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const toggleCompanyStatus = async (companyId: string, status: 'active' | 'inactive' | 'suspended') => {
+    if (isCloudMode()) {
+      setBusyActionId(companyId);
+      try {
+        await updateCompanyStatusInSupabase(companyId, status);
+        await logSuperAdminActivityInSupabase(
+          currentUser,
+          'COMPANY_STATUS',
+          `Changed company ${companyId} status to ${status}`,
+          companyId
+        );
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        notify('success', `Company status updated to ${status}.`);
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Failed to update company status.');
+      } finally {
+        setBusyActionId(null);
+      }
+      return;
+    }
+
     let next = {
       ...db,
       companies: db.companies.map((c) => (c.id === companyId ? { ...c, status } : c)),
@@ -134,11 +184,36 @@ export const SuperAdminModule: React.FC = () => {
     notify('success', `Company status updated to ${status}.`);
   };
 
-  const toggleAllowAdditionalUsers = (companyId: string, currentVal: boolean) => {
+  const toggleAllowAdditionalUsers = async (companyId: string, currentVal: boolean) => {
+    const nextAllow = !currentVal;
+    const targetCompany = db.companies.find((c) => c.id === companyId);
+    const nextMax = nextAllow ? Math.max(5, targetCompany?.maxUsers ?? 5) : 1;
+
+    if (isCloudMode()) {
+      setBusyActionId(companyId);
+      try {
+        await updateCompanyUserLimitInSupabase(companyId, nextAllow, nextMax);
+        await logSuperAdminActivityInSupabase(
+          currentUser,
+          'USER_LIMIT_POLICY',
+          `Set allowAdditionalUsers=${nextAllow} (max ${nextMax}) for company ${companyId}`,
+          companyId
+        );
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        notify('success', 'Customer user-creation permission updated.');
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Failed to update user limit.');
+      } finally {
+        setBusyActionId(null);
+      }
+      return;
+    }
+
     let next = {
       ...db,
       companies: db.companies.map((c) =>
-        c.id === companyId ? { ...c, allowAdditionalUsers: !currentVal, maxUsers: !currentVal ? Math.max(5, c.maxUsers) : 1 } : c
+        c.id === companyId ? { ...c, allowAdditionalUsers: nextAllow, maxUsers: nextMax } : c
       ),
     };
     next = appendActivity(
@@ -146,7 +221,7 @@ export const SuperAdminModule: React.FC = () => {
       currentUser,
       'Super Admin',
       'USER_LIMIT_POLICY',
-      `Set allowAdditionalUsers=${!currentVal} for company ${companyId}`,
+      `Set allowAdditionalUsers=${nextAllow} for company ${companyId}`,
       null
     );
     saveDatabase(next);
@@ -154,12 +229,38 @@ export const SuperAdminModule: React.FC = () => {
     notify('success', 'Customer user-creation permission updated.');
   };
 
-  const extendSubscription = (subId: string, days: number) => {
+  const extendSubscription = async (subId: string, days: number) => {
     const sub = db.subscriptions.find((s) => s.id === subId);
     if (!sub) return;
     const base = new Date(sub.expiryDate) > new Date() ? new Date(sub.expiryDate) : new Date();
     base.setDate(base.getDate() + days);
     const nextDate = base.toISOString().slice(0, 10);
+
+    if (isCloudMode()) {
+      setBusyActionId(subId);
+      try {
+        await updateSubscriptionInSupabase(subId, {
+          expiryDate: nextDate,
+          status: 'active',
+          isEnabled: true,
+        });
+        await logSuperAdminActivityInSupabase(
+          currentUser,
+          'EXTEND_SUBSCRIPTION',
+          `Extended subscription ${subId} by ${days} days to ${nextDate}`,
+          sub.companyId
+        );
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        notify('success', `Subscription extended to ${nextDate}.`);
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Failed to extend subscription.');
+      } finally {
+        setBusyActionId(null);
+      }
+      return;
+    }
+
     let next = {
       ...db,
       subscriptions: db.subscriptions.map((s) =>
@@ -172,19 +273,47 @@ export const SuperAdminModule: React.FC = () => {
     notify('success', `Subscription extended to ${nextDate}.`);
   };
 
-  const toggleSubscriptionEnabled = (subId: string, currentEnabled: boolean) => {
+  const toggleSubscriptionEnabled = async (subId: string, currentEnabled: boolean) => {
+    const nextEnabled = !currentEnabled;
+    const nextStatus = nextEnabled ? ('active' as const) : ('suspended' as const);
+    const sub = db.subscriptions.find((s) => s.id === subId);
+
+    if (isCloudMode()) {
+      setBusyActionId(subId);
+      try {
+        await updateSubscriptionInSupabase(subId, {
+          isEnabled: nextEnabled,
+          status: nextStatus,
+        });
+        await logSuperAdminActivityInSupabase(
+          currentUser,
+          'TOGGLE_SUBSCRIPTION',
+          `Set subscription ${subId} enabled=${nextEnabled}`,
+          sub?.companyId ?? null
+        );
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        notify('success', nextEnabled ? 'Subscription turned ON.' : 'Subscription turned OFF.');
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Failed to update subscription.');
+      } finally {
+        setBusyActionId(null);
+      }
+      return;
+    }
+
     let next = {
       ...db,
       subscriptions: db.subscriptions.map((s) =>
         s.id === subId
-          ? { ...s, isEnabled: !currentEnabled, status: !currentEnabled ? ('active' as const) : ('suspended' as const) }
+          ? { ...s, isEnabled: nextEnabled, status: nextStatus }
           : s
       ),
     };
-    next = appendActivity(next, currentUser, 'Super Admin', 'TOGGLE_SUBSCRIPTION', `Set subscription ${subId} enabled=${!currentEnabled}`, null);
+    next = appendActivity(next, currentUser, 'Super Admin', 'TOGGLE_SUBSCRIPTION', `Set subscription ${subId} enabled=${nextEnabled}`, null);
     saveDatabase(next);
     setDb(next);
-    notify('success', !currentEnabled ? 'Subscription turned ON.' : 'Subscription turned OFF.');
+    notify('success', nextEnabled ? 'Subscription turned ON.' : 'Subscription turned OFF.');
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
@@ -234,13 +363,25 @@ export const SuperAdminModule: React.FC = () => {
         title={t('saas', 'title')}
         subtitle={t('saas', 'subtitle')}
         actions={
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#172d4f]"
-          >
-            <Ticket className="h-3.5 w-3.5" /> {isCloudMode() ? 'Add Client' : t('saas', 'generateInvite')}
-          </button>
+          <div className="flex items-center gap-2">
+            {isCloudMode() && (
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#172d4f]"
+            >
+              <Ticket className="h-3.5 w-3.5" /> {isCloudMode() ? 'Add Client' : t('saas', 'generateInvite')}
+            </button>
+          </div>
         }
       />
 
@@ -252,7 +393,7 @@ export const SuperAdminModule: React.FC = () => {
           { label: t('saas', 'suspendedCustomers'), val: metrics.suspendedCustomers },
           { label: t('saas', 'activeSubscriptions'), val: metrics.activeSubs },
           { label: t('saas', 'expiredSubscriptions'), val: metrics.expiredSubs },
-          { label: t('saas', 'subscriptionRevenue'), val: formatCurrency(metrics.revenue, 'USD') },
+          { label: t('saas', 'subscriptionRevenue'), val: formatCurrency(metrics.revenue, isCloudMode() ? 'PKR' : 'USD') },
         ].map((m, i) => (
           <div key={i} className="rounded-lg border border-slate-200 bg-white p-3.5">
             <div className="text-[11px] text-slate-500">{m.label}</div>
@@ -263,7 +404,7 @@ export const SuperAdminModule: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {(['overview', 'companies', 'invitations', 'subscriptions'] as const)
+        {(['companies', 'subscriptions', 'overview', 'invitations'] as const)
           .filter((k) => !isCloudMode() || k !== 'invitations')
           .map((k) => (
           <button
@@ -345,8 +486,9 @@ export const SuperAdminModule: React.FC = () => {
                       <td className="px-3 py-2 text-center">
                         <button
                           type="button"
-                          onClick={() => toggleAllowAdditionalUsers(c.id, c.allowAdditionalUsers)}
-                          className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                          disabled={busyActionId === c.id}
+                          onClick={() => void toggleAllowAdditionalUsers(c.id, c.allowAdditionalUsers)}
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-50 ${
                             c.allowAdditionalUsers ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
                           }`}
                         >
@@ -359,6 +501,7 @@ export const SuperAdminModule: React.FC = () => {
                           {c.status === 'active' ? (
                             <button
                               type="button"
+                              disabled={busyActionId === c.id}
                               onClick={() =>
                                 confirmAction({
                                   title: 'Suspend Customer',
@@ -367,15 +510,16 @@ export const SuperAdminModule: React.FC = () => {
                                   onConfirm: () => toggleCompanyStatus(c.id, 'suspended'),
                                 })
                               }
-                              className="rounded border border-rose-200 px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-50"
+                              className="rounded border border-rose-200 px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                             >
                               {t('saas', 'suspend')}
                             </button>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => toggleCompanyStatus(c.id, 'active')}
-                              className="rounded border border-emerald-200 px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                              disabled={busyActionId === c.id}
+                              onClick={() => void toggleCompanyStatus(c.id, 'active')}
+                              className="rounded border border-emerald-200 px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                             >
                               {t('saas', 'activate')}
                             </button>
@@ -500,17 +644,28 @@ export const SuperAdminModule: React.FC = () => {
                     <td className="px-3 py-2 text-center"><StatusBadge status={s.isEnabled ? s.status : 'suspended'} /></td>
                     <td className="px-3 py-2 text-end">
                       <div className="inline-flex gap-1">
-                        <button type="button" onClick={() => extendSubscription(s.id, 30)} className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50">
+                        <button
+                          type="button"
+                          disabled={busyActionId === s.id}
+                          onClick={() => void extendSubscription(s.id, 30)}
+                          className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50 disabled:opacity-50"
+                        >
                           {t('saas', 'extend30')}
                         </button>
-                        <button type="button" onClick={() => extendSubscription(s.id, 365)} className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50">
+                        <button
+                          type="button"
+                          disabled={busyActionId === s.id}
+                          onClick={() => void extendSubscription(s.id, 365)}
+                          className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50 disabled:opacity-50"
+                        >
                           {t('saas', 'extend365')}
                         </button>
                         <button
                           type="button"
-                          onClick={() => toggleSubscriptionEnabled(s.id, s.isEnabled)}
-                          className={`rounded border px-2 py-1 text-[11px] font-medium ${
-                            s.isEnabled ? 'border-rose-200 text-rose-700' : 'border-emerald-200 text-emerald-700'
+                          disabled={busyActionId === s.id}
+                          onClick={() => void toggleSubscriptionEnabled(s.id, s.isEnabled)}
+                          className={`rounded border px-2 py-1 text-[11px] font-medium disabled:opacity-50 ${
+                            s.isEnabled ? 'border-rose-200 text-rose-700 hover:bg-rose-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
                           }`}
                         >
                           {s.isEnabled ? 'Turn OFF' : 'Turn ON'}
@@ -594,7 +749,7 @@ export const SuperAdminModule: React.FC = () => {
               <input type="number" min="1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
             </div>
           </div>}
-          {!isCloudMode() && <div className="flex items-center justify-between rounded bg-slate-50 px-3 py-2 text-xs">
+          <div className="flex items-center justify-between rounded bg-slate-50 px-3 py-2 text-xs">
             <label className="flex items-center gap-2 font-medium text-slate-700">
               <input type="checkbox" checked={allowAdditionalUsers} onChange={(e) => setAllowAdditionalUsers(e.target.checked)} />
               Allow Customer to Create Additional Users
@@ -602,7 +757,7 @@ export const SuperAdminModule: React.FC = () => {
             {allowAdditionalUsers && (
               <input type="number" min="2" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} className="h-7 w-20 rounded border border-slate-300 px-2 text-xs" />
             )}
-          </div>}
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setInviteOpen(false)} className="rounded-md border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700">{t('app', 'cancel')}</button>
             <button type="submit" disabled={provisioningBusy} className="inline-flex items-center gap-1.5 rounded-md bg-[#0f1e36] px-4 py-2 text-xs font-medium text-white disabled:opacity-60">

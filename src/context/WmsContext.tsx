@@ -4,6 +4,7 @@ import {
   appendActivity,
   authenticateUser,
   createEmptyDatabase,
+  getCompanySubscriptionStatus,
   initializeDatabase,
   saveDatabase,
   verifyPageSecurityPassword,
@@ -13,12 +14,14 @@ import type {
   Language,
   ModuleKey,
   SaaSUser,
+  Subscription,
   UserPermissions,
   WMSDatabase,
 } from '../types/wms';
 import { DEFAULT_ADMIN_PERMISSIONS } from '../services/defaults';
 import { isCloudMode } from '../services/supabaseClient';
 import {
+  fetchCompanySubscriptionSnapshot,
   loadAuthenticatedWorkspace,
   saveAuthenticatedWorkspace,
   saveSuperAdminWorkspace,
@@ -40,6 +43,13 @@ export interface ConfirmOptions {
   onConfirm: () => void | Promise<void>;
 }
 
+export interface SubscriptionBlockState {
+  isBlocked: boolean;
+  reason?: string;
+  company?: Company;
+  subscription?: Subscription;
+}
+
 interface WmsContextValue {
   ready: boolean;
   db: WMSDatabase;
@@ -47,6 +57,8 @@ interface WmsContextValue {
   updateDb: (updater: (prev: WMSDatabase) => WMSDatabase) => void;
   currentUser: SaaSUser | null;
   activeCompany: Company | undefined;
+  subscriptionBlock: SubscriptionBlockState;
+  refreshSubscriptionStatus: () => Promise<void>;
   setImpersonatedCompanyId: (companyId: string | null) => void;
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -133,6 +145,63 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return db.companies.find((c) => c.id === currentUser.companyId);
   }, [currentUser, db.companies, impersonatedCompanyId]);
+
+  const subscriptionBlock = useMemo<SubscriptionBlockState>(() => {
+    if (!currentUser || currentUser.role === 'super_admin' || !currentUser.companyId) {
+      return { isBlocked: false };
+    }
+    const status = getCompanySubscriptionStatus(db, currentUser.companyId);
+    return {
+      isBlocked: !status.isAllowed,
+      reason: status.reason,
+      company: status.company,
+      subscription: status.subscription,
+    };
+  }, [currentUser, db]);
+
+  const refreshSubscriptionStatus = async () => {
+    if (!isCloudMode() || !currentUser || currentUser.role === 'super_admin' || !currentUser.companyId) {
+      return;
+    }
+    const companyId = currentUser.companyId;
+    try {
+      const snapshot = await fetchCompanySubscriptionSnapshot(companyId);
+      setDbState((prev) => {
+        const nextCompanies = snapshot.company
+          ? prev.companies.some((c) => c.id === companyId)
+            ? prev.companies.map((c) => (c.id === companyId ? snapshot.company! : c))
+            : [snapshot.company, ...prev.companies]
+          : prev.companies;
+        const otherSubs = prev.subscriptions.filter((s) => s.companyId !== companyId);
+        return {
+          ...prev,
+          companies: nextCompanies,
+          subscriptions: [...snapshot.subscriptions, ...otherSubs],
+        };
+      });
+    } catch (error) {
+      console.error('Failed to refresh subscription status.', error);
+    }
+  };
+
+  useEffect(() => {
+    if (!isCloudMode() || !currentUser || currentUser.role === 'super_admin' || !currentUser.companyId) {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      void refreshSubscriptionStatus();
+    }, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSubscriptionStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [currentUser?.id, currentUser?.companyId, currentUser?.role]);
 
   const dict = useMemo(() => getDictionary(language), [language]);
 
@@ -295,6 +364,8 @@ export const WmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateDb,
         currentUser,
         activeCompany,
+        subscriptionBlock,
+        refreshSubscriptionStatus,
         setImpersonatedCompanyId,
         language,
         setLanguage: setLanguageState,

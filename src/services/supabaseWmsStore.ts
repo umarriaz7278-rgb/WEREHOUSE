@@ -5,9 +5,9 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   DEFAULT_PREFIXES,
 } from './defaults';
-import { createEmptyDatabase } from './wmsStore';
+import { createEmptyDatabase, getCompanySubscriptionStatus } from './wmsStore';
 import { getSupabaseClient } from './supabaseClient';
-import type { Company, SaaSUser, Subscription, WMSDatabase } from '../types/wms';
+import type { ActivityLogEntry, Company, SaaSUser, Subscription, WMSDatabase } from '../types/wms';
 
 const AUTH_EMAIL_DOMAIN = 'login.vaultwms.invalid';
 
@@ -152,6 +152,32 @@ function withWorkspace(database: WMSDatabase, payload: unknown): WMSDatabase {
   };
 }
 
+interface ActivityLogRow {
+  id: string;
+  company_id: string | null;
+  user_id: string | null;
+  username: string;
+  user_role: SaaSUser['role'];
+  module: string;
+  action: string;
+  details: string;
+  created_at: string;
+}
+
+function mapActivityLog(row: ActivityLogRow): ActivityLogEntry {
+  return {
+    id: row.id,
+    companyId: row.company_id,
+    userId: row.user_id ?? '',
+    username: row.username,
+    userRole: row.user_role,
+    module: row.module,
+    action: row.action,
+    details: row.details,
+    createdAt: row.created_at,
+  };
+}
+
 async function loadWorkspace(client: SupabaseClient, profile: SaaSUser): Promise<WMSDatabase> {
   const database = createEmptyDatabase();
   database.users = [profile];
@@ -160,11 +186,11 @@ async function loadWorkspace(client: SupabaseClient, profile: SaaSUser): Promise
   const subscriptionsQuery = client.from('subscriptions').select('*');
   const [companiesResult, subscriptionsResult] = await Promise.all([
     profile.role === 'super_admin'
-      ? companiesQuery
+      ? companiesQuery.order('created_at', { ascending: false })
       : companiesQuery.eq('id', profile.companyId),
     profile.role === 'super_admin'
-      ? subscriptionsQuery
-      : subscriptionsQuery.eq('company_id', profile.companyId),
+      ? subscriptionsQuery.order('created_at', { ascending: false })
+      : subscriptionsQuery.eq('company_id', profile.companyId).order('created_at', { ascending: false }),
   ]);
 
   if (companiesResult.error) throw companiesResult.error;
@@ -172,7 +198,24 @@ async function loadWorkspace(client: SupabaseClient, profile: SaaSUser): Promise
   database.companies = (companiesResult.data ?? []).map((row) => mapCompany(row as CompanyRow));
   database.subscriptions = (subscriptionsResult.data ?? []).map((row) => mapSubscription(row as SubscriptionRow));
 
-  if (profile.role !== 'super_admin' && profile.companyId) {
+  if (profile.role === 'super_admin') {
+    const { data: logsData } = await client
+      .from('activity_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(40);
+    if (logsData) {
+      database.activityLogs = (logsData as ActivityLogRow[]).map(mapActivityLog);
+    }
+    return database;
+  }
+
+  if (profile.companyId) {
+    const subCheck = getCompanySubscriptionStatus(database, profile.companyId);
+    if (!subCheck.isAllowed) {
+      return database;
+    }
+
     const { data, error } = await client
       .from('company_workspace_state')
       .select('payload')
@@ -246,9 +289,32 @@ export async function saveAuthenticatedWorkspace(
   const client = getSupabaseClient();
   if (!client || user.role === 'super_admin' || !user.companyId) return;
 
+  const subCheck = getCompanySubscriptionStatus(database, user.companyId);
+  if (!subCheck.isAllowed) {
+    throw new Error(subCheck.reason ?? 'Subscription is inactive or expired.');
+  }
+
   const company = database.companies.find((candidate) => candidate.id === user.companyId);
   if (company) {
-    const { error: companyError } = await client.from('companies').upsert(companyToRow(company));
+    const { error: companyError } = await client
+      .from('companies')
+      .update({
+        name: company.name,
+        logo_url: company.logoDataUrl ?? null,
+        address: company.address,
+        city: company.city,
+        country: company.country,
+        phone: company.phone,
+        email: company.email,
+        currency: company.currency,
+        date_format: company.dateFormat,
+        default_language: company.defaultLanguage,
+        receipt_prefixes: company.receiptPrefixes,
+        dynamic_categories: company.categories,
+        notification_prefs: company.notificationPrefs,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.companyId);
     if (companyError) throw companyError;
   }
 
@@ -321,4 +387,99 @@ export async function signOutFromSupabase(): Promise<void> {
   if (!client) return;
   const { error } = await client.auth.signOut();
   if (error) throw error;
+}
+
+export async function updateCompanyStatusInSupabase(
+  companyId: string,
+  status: Company['status']
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase is not configured.');
+  const { error } = await client
+    .from('companies')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', companyId);
+  if (error) throw error;
+}
+
+export async function updateCompanyUserLimitInSupabase(
+  companyId: string,
+  allowAdditionalUsers: boolean,
+  maxUsers: number
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase is not configured.');
+  const { error } = await client
+    .from('companies')
+    .update({
+      allow_additional_users: allowAdditionalUsers,
+      max_users: allowAdditionalUsers ? Math.max(2, Math.floor(maxUsers)) : 1,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', companyId);
+  if (error) throw error;
+}
+
+export async function updateSubscriptionInSupabase(
+  subscriptionId: string,
+  updates: {
+    isEnabled?: boolean;
+    status?: Subscription['status'];
+    expiryDate?: string;
+    amount?: number;
+  }
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase is not configured.');
+  const patch: Record<string, unknown> = {};
+  if (updates.isEnabled !== undefined) patch.is_enabled = updates.isEnabled;
+  if (updates.status !== undefined) patch.status = updates.status;
+  if (updates.expiryDate !== undefined) patch.expiry_date = updates.expiryDate;
+  if (updates.amount !== undefined) patch.amount = updates.amount;
+  const { error } = await client.from('subscriptions').update(patch).eq('id', subscriptionId);
+  if (error) throw error;
+}
+
+export async function logSuperAdminActivityInSupabase(
+  actor: SaaSUser,
+  action: string,
+  details: string,
+  companyId: string | null = null
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  await client.from('activity_logs').insert({
+    company_id: companyId,
+    user_id: actor.id,
+    username: actor.username,
+    user_role: actor.role,
+    module: 'Super Admin',
+    action,
+    details,
+  });
+}
+
+export async function fetchCompanySubscriptionSnapshot(companyId: string): Promise<{
+  company: Company | null;
+  subscriptions: Subscription[];
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { company: null, subscriptions: [] };
+
+  const [companyRes, subsRes] = await Promise.all([
+    client.from('companies').select('*').eq('id', companyId).maybeSingle(),
+    client
+      .from('subscriptions')
+      .select('*')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: false }),
+  ]);
+
+  if (companyRes.error) throw companyRes.error;
+  if (subsRes.error) throw subsRes.error;
+
+  return {
+    company: companyRes.data ? mapCompany(companyRes.data as CompanyRow) : null,
+    subscriptions: (subsRes.data ?? []).map((row) => mapSubscription(row as SubscriptionRow)),
+  };
 }

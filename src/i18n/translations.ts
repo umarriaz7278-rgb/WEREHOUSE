@@ -333,7 +333,7 @@ export const enTranslations = {
     netProfit: 'Net Profit / Loss',
     cashBankBalances: 'Cash & Bank Account Balances',
     accountingRuleBanner:
-      'Accounting Rule: Billed party charges create Receivable + Service Income. Collecting payment increases Cash/Bank and reduces Receivable without double-counting income.',
+      'Accounting Rule (Cash-Basis): Inward, Dispatch, and Storage charges stay strictly in the Party Ledger as Receivable. Income is recorded ONLY when actual payment is collected from the party.',
   },
   ranking: {
     title: 'Party Performance & Ranking',
@@ -743,7 +743,7 @@ export const urTranslations: Record<keyof TranslationDict, Record<string, string
     netProfit: 'خالص منافع / نقصان',
     cashBankBalances: 'کیش اور بینک اکاؤنٹس کا بیلنس',
     accountingRuleBanner:
-      'اکاؤنٹنگ اصول: بل شدہ سروس چارجز پارٹی کے ذمہ اور سروس آمدنی بنتے ہیں۔ ادائیگی ملنے پر کیش/بینک بڑھتا ہے اور پارٹی کا بقایا کم ہوتا ہے تاکہ آمدنی دو بار شمار نہ ہو۔',
+      'اکاؤنٹنگ اصول (کیش بیسس): انورڈ، ڈسپیچ اور اسٹوریج چارجز صرف پارٹی کے کھاتے (بقایا) میں درج ہوتے ہیں۔ آمدنی صرف اسی وقت شامل ہوتی ہے جب پارٹی سے حقیقی ادائیگی وصول ہو۔',
   },
   ranking: {
     title: 'پارٹی کارکردگی اور درجہ بندی',

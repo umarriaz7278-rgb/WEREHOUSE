@@ -615,7 +615,8 @@ export function createInwardReceipt(
     itemsMaster: [...db.itemsMaster, ...newMasterItems],
   };
 
-  // Post item/container service charges to Party Ledger + Warehouse Service Income
+  // Cash-basis rule: post item/container service charges ONLY to Party Ledger (receivable),
+  // NOT to Income & Expenses until payment is actually received.
   if (totalServiceCharges > 0) {
     const parts: string[] = [];
     if (itemsServiceTotal > 0) parts.push(`Item charges: ${itemsServiceTotal.toFixed(2)}`);
@@ -636,28 +637,14 @@ export function createInwardReceipt(
       createdAt: now,
     };
 
-    const serviceIncomeEntry: IncomeExpenseEntry = {
-      id: createId(),
-      companyId: company.id,
-      entryDate: payload.receivedAt,
-      entryType: 'income',
-      category: 'Handling Charges',
-      amount: totalServiceCharges,
-      description: `Billed inward container/item charges (${receiptNumber} / ${receipt.containerNumber})`,
-      referenceNumber: receiptNumber,
-      isAutoBilledService: true,
-      createdBy: actor.username,
-      createdAt: now,
-    };
-
     next = {
       ...next,
       partyLedgerEntries: [...next.partyLedgerEntries, serviceLedgerEntry],
-      incomeExpenseEntries: [...next.incomeExpenseEntries, serviceIncomeEntry],
     };
   }
 
-  // Post billable inward expenses to Party Ledger + Warehouse Service Income (accrual accounting rule #1)
+  // Cash-basis rule: post billable inward expenses ONLY to Party Ledger (receivable),
+  // NOT to Income & Expenses until payment is actually received.
   if (billableTotal > 0) {
     const ledgerEntry: PartyLedgerEntry = {
       id: createId(),
@@ -677,24 +664,9 @@ export function createInwardReceipt(
       createdAt: now,
     };
 
-    const incomeEntry: IncomeExpenseEntry = {
-      id: createId(),
-      companyId: company.id,
-      entryDate: payload.receivedAt,
-      entryType: 'income',
-      category: 'Unloading Charges',
-      amount: billableTotal,
-      description: `Billed inward unloading charges (${receiptNumber} / ${receipt.containerNumber})`,
-      referenceNumber: receiptNumber,
-      isAutoBilledService: true,
-      createdBy: actor.username,
-      createdAt: now,
-    };
-
     next = {
       ...next,
       partyLedgerEntries: [...next.partyLedgerEntries, ledgerEntry],
-      incomeExpenseEntries: [...next.incomeExpenseEntries, incomeEntry],
     };
   }
 
@@ -856,24 +828,9 @@ export function createDispatchReceipt(
       createdAt: now,
     };
 
-    const incomeEntry: IncomeExpenseEntry = {
-      id: createId(),
-      companyId: company.id,
-      entryDate: payload.dispatchedAt,
-      entryType: 'income',
-      category: 'Loading Charges',
-      amount: billableTotal,
-      description: `Billed outward loading charges (${receiptNumber} / ${inward.containerNumber})`,
-      referenceNumber: receiptNumber,
-      isAutoBilledService: true,
-      createdBy: actor.username,
-      createdAt: now,
-    };
-
     next = {
       ...next,
       partyLedgerEntries: [...next.partyLedgerEntries, ledgerEntry],
-      incomeExpenseEntries: [...next.incomeExpenseEntries, incomeEntry],
     };
   }
 
@@ -1143,11 +1100,30 @@ export function recordPaymentReceipt(
     createdAt: now,
   };
 
-  // Update cash/bank balance; DO NOT duplicate income (already recorded when service charges were billed)
+  const partyName = db.parties.find((p) => p.id === payload.partyId)?.name ?? 'Party';
+  const incomeEntry: IncomeExpenseEntry = {
+    id: createId(),
+    companyId: company.id,
+    entryDate: payload.paymentDate,
+    entryType: 'income',
+    category: 'Party Payment Received',
+    amount: amt,
+    accountId: account.id,
+    description: `Payment received from ${partyName} via ${payload.paymentMethod.replace('_', ' ')} (${account.name})${
+      payload.transactionReference ? ` Ref: ${payload.transactionReference}` : ''
+    }`,
+    referenceNumber: receiptNumber,
+    isAutoBilledService: false,
+    createdBy: actor.username,
+    createdAt: now,
+  };
+
+  // Cash-basis rule: record income ONLY when payment is actually received
   let next: WMSDatabase = {
     ...db,
     paymentReceipts: [payment, ...db.paymentReceipts],
     partyLedgerEntries: [...db.partyLedgerEntries, ledgerEntry],
+    incomeExpenseEntries: [incomeEntry, ...db.incomeExpenseEntries],
     cashBankAccounts: db.cashBankAccounts.map((a) =>
       a.id === account.id ? { ...a, currentBalance: Math.round((a.currentBalance + amt) * 100) / 100 } : a
     ),
@@ -1249,25 +1225,12 @@ export function createStorageBill(
     createdAt: now,
   };
 
-  const incomeEntry: IncomeExpenseEntry = {
-    id: createId(),
-    companyId: company.id,
-    entryDate: payload.periodEnd,
-    entryType: 'income',
-    category: 'Storage Charges',
-    amount: totalAmount,
-    description: `Storage billing ${billNumber} (${payload.periodStart} - ${payload.periodEnd})`,
-    referenceNumber: billNumber,
-    isAutoBilledService: true,
-    createdBy: actor.username,
-    createdAt: now,
-  };
-
+  // Cash-basis rule: storage bills post ONLY to Party Ledger (receivable),
+  // NOT to Income & Expenses until payment is actually received.
   let next: WMSDatabase = {
     ...db,
     storageBillingRecords: [bill, ...db.storageBillingRecords],
     partyLedgerEntries: [...db.partyLedgerEntries, ledgerEntry],
-    incomeExpenseEntries: [...db.incomeExpenseEntries, incomeEntry],
   };
   next = appendActivity(
     next,

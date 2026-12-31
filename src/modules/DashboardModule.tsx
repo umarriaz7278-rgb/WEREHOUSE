@@ -109,7 +109,7 @@ export const DashboardModule: React.FC<{
     const dispatches = db.dispatchReceipts.filter((d) => d.companyId === cid && d.status === 'approved');
     const lots = db.stockLots.filter((l) => l.companyId === cid);
     const payments = db.paymentReceipts.filter((p) => p.companyId === cid && p.status === 'approved');
-    const finEntries = db.incomeExpenseEntries.filter((e) => e.companyId === cid);
+    const finEntries = db.incomeExpenseEntries.filter((e) => e.companyId === cid && !e.isAutoBilledService);
 
     const today = todayIsoDate();
     const todayInwards = inwards.filter((r) => r.receivedAt.slice(0, 10) === today).length;

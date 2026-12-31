@@ -556,7 +556,7 @@ export const ReportsModule: React.FC = () => {
             { header: 'Amount', key: 'amt' },
           ],
           rows: db.incomeExpenseEntries
-            .filter((e) => e.companyId === cid && e.entryType === target && matchDate(e.entryDate))
+            .filter((e) => e.companyId === cid && !e.isAutoBilledService && e.entryType === target && matchDate(e.entryDate))
             .map((e) => ({
               date: formatDate(e.entryDate, activeCompany?.dateFormat),
               cat: e.category,
@@ -568,7 +568,7 @@ export const ReportsModule: React.FC = () => {
         break;
       }
       case 'profit_loss': {
-        const entries = db.incomeExpenseEntries.filter((e) => e.companyId === cid && matchDate(e.entryDate));
+        const entries = db.incomeExpenseEntries.filter((e) => e.companyId === cid && !e.isAutoBilledService && matchDate(e.entryDate));
         const inc = entries.filter((e) => e.entryType === 'income').reduce((s, e) => s + e.amount, 0);
         const exp = entries.filter((e) => e.entryType === 'expense').reduce((s, e) => s + e.amount, 0);
         const catMap = new Map<string, { type: string; amount: number }>();

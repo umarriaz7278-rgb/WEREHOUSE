@@ -11,7 +11,7 @@ export const IncomeExpensesModule: React.FC = () => {
   const currency = activeCompany?.currency ?? 'PKR';
 
   const accounts = db.cashBankAccounts.filter((a) => a.companyId === cid);
-  const entries = db.incomeExpenseEntries.filter((e) => e.companyId === cid);
+  const entries = db.incomeExpenseEntries.filter((e) => e.companyId === cid && !e.isAutoBilledService);
 
   const incomeCats = activeCompany?.categories.incomeCategories ?? ['Unloading Charges', 'Loading Charges', 'Storage Charges', 'Other Warehouse Services'];
   const expenseCats = activeCompany?.categories.businessExpenseCategories ?? ['Warehouse Rent', 'Electricity Bills', 'Employee Salaries', 'Other Expenses'];

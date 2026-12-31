@@ -312,6 +312,12 @@ export const PaymentsModule: React.FC = () => {
         }
       />
 
+      {accounts.length === 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          Payment record karne ke liye pehle <strong>Income &amp; Expenses</strong> tab mein ja kar kam az kam ek <strong>Cash / Bank Account</strong> add karein.
+        </div>
+      )}
+
       <Card>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">

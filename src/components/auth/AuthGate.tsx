@@ -78,101 +78,89 @@ export const AuthGate: React.FC = () => {
   const matchedInvite = token ? db.invitationLinks.find((i) => i.token === token.trim()) : undefined;
 
   return (
-    <div className="flex min-h-screen bg-slate-100">
-      {/* Left Enterprise Brand Panel */}
-      <div className="hidden w-[44%] flex-col justify-between bg-[#0f1e36] p-10 text-white lg:flex">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20">
-              <Warehouse className="h-5 w-5 text-sky-300" />
-            </div>
-            <div>
-              <div className="text-lg font-semibold tracking-tight">{t('app', 'brand')}</div>
-              <div className="text-xs text-slate-300">{t('app', 'tagline')}</div>
-            </div>
-          </div>
+    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#0a1424]">
+      {/* Full-screen Warehouse Background Image + Shadow Overlay */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]"
+        style={{ backgroundImage: "url('/warehouse-login-bg.jpg')" }}
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#071120]/85 via-[#0f213d]/75 to-[#060d18]/90" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.12)_0%,transparent_65%)]" />
 
-          <div className="mt-14 max-w-md space-y-5">
-            <h1 className="text-2xl font-semibold leading-snug text-white">
-              {t('auth', 'portalTitle')}
-            </h1>
-            <p className="text-sm leading-relaxed text-slate-300">
-              {t('app', 'thirdPartyNotice')}. Built for multi-warehouse custody tracking, container inward/outward billing, party ledgers, and multi-tenant SaaS operations.
-            </p>
-            <div className="grid grid-cols-2 gap-3 pt-4 text-xs text-slate-200">
-              <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                <div className="font-semibold text-white">Tenant Isolation</div>
-                <div className="mt-1 text-[11px] text-slate-300">Strict per-company records, backups & RLS-ready schema</div>
-              </div>
-              <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                <div className="font-semibold text-white">Bilingual LTR / RTL</div>
-                <div className="mt-1 text-[11px] text-slate-300">Instant English & Urdu interface without altering data</div>
-              </div>
-              <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                <div className="font-semibold text-white">3PL Accounting Safe</div>
-                <div className="mt-1 text-[11px] text-slate-300">Zero double-counting between billed charges & receipts</div>
-              </div>
-              <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                <div className="font-semibold text-white">Page Lock Security</div>
-                <div className="mt-1 text-[11px] text-slate-300">SHA-256 salted password protection per module</div>
-              </div>
-            </div>
+      {/* Top Bar: Minimal Brand Mark + Language Toggle */}
+      <div className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
+        <div className="flex items-center gap-2.5 text-white">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/25 backdrop-blur-md">
+            <Warehouse className="h-5 w-5 text-sky-300" />
+          </div>
+          <div className="leading-tight">
+            <div className="text-sm font-bold tracking-wide text-white">STUNWEB TECH</div>
+            <div className="text-[10px] font-medium tracking-wider text-sky-200/80 uppercase">Warehouse Software</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          <span>Supabase & Vercel Ready Architecture • v1.0</span>
+        <div className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 p-1 backdrop-blur-md">
+          <Globe className="ms-2 h-3.5 w-3.5 text-sky-200" />
+          <button
+            type="button"
+            onClick={() => setLanguage('en')}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+              language === 'en' ? 'bg-white text-[#0f1e36] shadow-sm' : 'text-white/85 hover:text-white'
+            }`}
+          >
+            English
+          </button>
+          <button
+            type="button"
+            onClick={() => setLanguage('ur')}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+              language === 'ur' ? 'bg-white text-[#0f1e36] shadow-sm' : 'text-white/85 hover:text-white'
+            }`}
+          >
+            اردو
+          </button>
         </div>
       </div>
 
-      {/* Right Auth Form Panel */}
-      <div className="flex flex-1 flex-col justify-between p-6 sm:p-10">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 lg:hidden">
-            <Warehouse className="h-5 w-5 text-[#0f1e36]" />
-            <span className="font-semibold text-slate-900">{t('app', 'brand')}</span>
+      {/* Centered Welcome Headline + Premium Glass Login Card */}
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+        <div className="mb-6 max-w-xl text-center">
+          <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-sky-300/30 bg-sky-400/10 px-3.5 py-1 text-[11px] font-medium tracking-wide text-sky-200 backdrop-blur-md">
+            <ShieldCheck className="h-3.5 w-3.5 text-sky-300" />
+            <span>{language === 'ur' ? 'محفوظ کلاؤڈ پورٹل' : 'Secure Cloud Portal'}</span>
           </div>
-          <div className="ms-auto flex items-center gap-2">
-            <Globe className="h-4 w-4 text-slate-500" />
-            <button
-              type="button"
-              onClick={() => setLanguage('en')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${
-                language === 'en' ? 'bg-[#0f1e36] text-white' : 'bg-white text-slate-600 border border-slate-200'
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage('ur')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${
-                language === 'ur' ? 'bg-[#0f1e36] text-white' : 'bg-white text-slate-600 border border-slate-200'
-              }`}
-            >
-              اردو
-            </button>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-white drop-shadow-md sm:text-4xl">
+            {language === 'ur' ? 'اسٹن ویب ٹیک ویئر ہاؤس سافٹ ویئر میں خوش آمدید' : 'Welcome to Stunweb Tech'}
+          </h1>
+          <p className="mt-2 text-sm font-medium tracking-wide text-sky-200/90 sm:text-base">
+            {language === 'ur' ? 'جدید ویئر ہاؤس مینجمنٹ سسٹم' : 'Warehouse Management Software'}
+          </p>
         </div>
 
-        <div className="mx-auto w-full max-w-md rounded-xl border border-slate-200 bg-white p-7 shadow-sm">
+        <div className="w-full max-w-md rounded-2xl border border-white/25 bg-white/95 p-7 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:p-8">
           {mode === 'login' ? (
             <>
-              <div className="mb-5">
-                <h2 className="text-lg font-semibold text-slate-900">{t('app', 'login')}</h2>
-                <p className="mt-1 text-xs text-slate-500">{t('auth', 'portalTitle')}</p>
+              <div className="mb-6 text-center">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#0f1e36] to-[#1e40af] text-white shadow-lg shadow-blue-950/30">
+                  <Warehouse className="h-6 w-6 text-sky-200" />
+                </div>
+                <h2 className="text-xl font-bold text-slate-900">{t('app', 'login')}</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {language === 'ur'
+                    ? 'جاری رکھنے کے لیے اپنا یوزر نیم اور پاسورڈ درج کریں'
+                    : 'Enter your username and password to continue'}
+                </p>
               </div>
 
               {error && (
-                <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
                   {error}
                 </div>
               )}
 
-              <form onSubmit={handleLogin} className="space-y-3.5">
+              <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     {t('auth', 'usernameOrEmail')}
                   </label>
                   <input
@@ -180,28 +168,28 @@ export const AuthGate: React.FC = () => {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="Username or email"
-                    className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#0f1e36]"
+                    placeholder={language === 'ur' ? 'یوزر نیم درج کریں' : 'Enter your username'}
+                    className="h-10.5 w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3.5 text-sm text-slate-900 outline-none transition focus:border-[#1e3a5f] focus:bg-white focus:ring-2 focus:ring-sky-200/70"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">{t('auth', 'password')}</label>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">{t('auth', 'password')}</label>
                   <input
                     type="password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#0f1e36]"
+                    className="h-10.5 w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3.5 text-sm text-slate-900 outline-none transition focus:border-[#1e3a5f] focus:bg-white focus:ring-2 focus:ring-sky-200/70"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#0f1e36] text-xs font-semibold text-white hover:bg-[#172d4f] disabled:opacity-60"
+                  className="mt-2 flex h-10.5 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#0f1e36] via-[#1b3a63] to-[#0f1e36] text-xs font-semibold tracking-wide text-white shadow-lg shadow-slate-900/25 transition hover:brightness-110 disabled:opacity-60"
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  {t('auth', 'signInBtn')}
+                  <KeyRound className="h-4 w-4 text-sky-300" />
+                  {busy ? (language === 'ur' ? 'لاگ ان ہو رہا ہے...' : 'Signing in...') : t('auth', 'signInBtn')}
                 </button>
               </form>
 
@@ -380,10 +368,11 @@ export const AuthGate: React.FC = () => {
             </>
           )}
         </div>
+      </div>
 
-        <div className="text-center text-[11px] text-slate-400">
-          {t('app', 'brand')} • {t('app', 'tagline')}
-        </div>
+      {/* Clean Brand Footer */}
+      <div className="relative z-10 px-6 pb-5 text-center text-[11px] font-medium tracking-wide text-slate-300/80">
+        Powered by <span className="font-semibold text-white">Stunweb Tech</span> • Warehouse Management Software
       </div>
     </div>
   );

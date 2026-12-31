@@ -209,114 +209,87 @@ export const DashboardModule: React.FC<{
     };
   }, [db, cid]);
 
-  const kpis = [
+  const primaryKpis = [
+    {
+      label: t('dashboard', 'totalRemainingStock'),
+      value: formatNumber(stats.totalRemainingStock),
+      sub: `${formatNumber(stats.totalCartonsReceived)} ${t('dashboard', 'totalCartonsReceived').toLowerCase()}`,
+      icon: Boxes,
+      iconBg: 'bg-slate-100 text-[#0f1e36]',
+      valueColor: 'text-slate-900',
+      onClick: () => onNavigate('warehouses', 'stock'),
+    },
+    {
+      label: t('dashboard', 'pendingPayments'),
+      value: formatCurrency(stats.pendingPartyPayments, currency),
+      sub: t('ledger', 'remainingBalance'),
+      icon: CreditCard,
+      iconBg: stats.pendingPartyPayments > 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-600',
+      valueColor: stats.pendingPartyPayments > 0 ? 'text-rose-700' : 'text-slate-900',
+      onClick: () => onNavigate('ledger', 'ledger'),
+    },
+    {
+      label: t('dashboard', 'paymentsReceived'),
+      value: formatCurrency(stats.totalPaymentsReceived, currency),
+      sub: t('dashboard', 'warehouseIncome'),
+      icon: TrendingUp,
+      iconBg: 'bg-emerald-50 text-emerald-700',
+      valueColor: 'text-emerald-700',
+      onClick: () => onNavigate('ledger', 'payments'),
+    },
+    {
+      label: t('dashboard', 'warehouseExpenses'),
+      value: formatCurrency(stats.totalExpenses, currency),
+      sub: t('dashboard', 'netProfit') + ': ' + formatCurrency(stats.netProfit, currency),
+      icon: Wallet,
+      iconBg: 'bg-slate-100 text-slate-700',
+      valueColor: 'text-slate-900',
+      onClick: () => onNavigate('ledger', 'finance'),
+    },
+  ];
+
+  const opsMetrics = [
     {
       label: t('dashboard', 'totalWarehouses'),
       value: formatNumber(stats.totalWarehouses, 0),
       icon: Building,
-      borderTop: 'border-t-blue-600',
-      iconBg: 'bg-blue-50 text-blue-600 ring-1 ring-blue-100',
-      valueColor: 'text-slate-900',
       onClick: () => onNavigate('warehouses', 'setup'),
     },
     {
       label: t('dashboard', 'totalParties'),
       value: formatNumber(stats.totalParties, 0),
       icon: Users,
-      borderTop: 'border-t-indigo-600',
-      iconBg: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100',
-      valueColor: 'text-slate-900',
       onClick: () => onNavigate('parties'),
     },
     {
       label: t('dashboard', 'totalContainers'),
       value: formatNumber(stats.totalContainers, 0),
       icon: Container,
-      borderTop: 'border-t-violet-600',
-      iconBg: 'bg-violet-50 text-violet-600 ring-1 ring-violet-100',
-      valueColor: 'text-slate-900',
       onClick: () => onNavigate('inward'),
     },
     {
       label: t('dashboard', 'totalVehicles'),
       value: formatNumber(stats.totalVehicles, 0),
       icon: Truck,
-      borderTop: 'border-t-sky-600',
-      iconBg: 'bg-sky-50 text-sky-600 ring-1 ring-sky-100',
-      valueColor: 'text-slate-900',
       onClick: () => onNavigate('inward'),
     },
     {
       label: t('dashboard', 'totalCartonsReceived'),
       value: formatNumber(stats.totalCartonsReceived),
       icon: PackageCheck,
-      borderTop: 'border-t-emerald-500',
-      iconBg: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100',
-      valueColor: 'text-emerald-700',
       onClick: () => onNavigate('warehouses', 'stock'),
     },
     {
       label: t('dashboard', 'totalDispatched'),
       value: formatNumber(stats.totalDispatched),
       icon: Truck,
-      borderTop: 'border-t-amber-500',
-      iconBg: 'bg-amber-50 text-amber-600 ring-1 ring-amber-100',
-      valueColor: 'text-amber-700',
       onClick: () => onNavigate('dispatch'),
     },
     {
-      label: t('dashboard', 'totalRemainingStock'),
-      value: formatNumber(stats.totalRemainingStock),
-      icon: Boxes,
-      borderTop: 'border-t-teal-600',
-      iconBg: 'bg-teal-50 text-teal-600 ring-1 ring-teal-100',
-      valueColor: 'text-teal-700',
-      onClick: () => onNavigate('warehouses', 'stock'),
-    },
-    {
-      label: `${t('dashboard', 'todayInward')} / ${t('dashboard', 'todayOutward')}`,
+      label: 'Today In / Out',
       value: `${stats.todayInwards} / ${stats.todayOutwards}`,
       icon: Sparkles,
-      borderTop: 'border-t-cyan-600',
-      iconBg: 'bg-cyan-50 text-cyan-600 ring-1 ring-cyan-100',
-      valueColor: 'text-cyan-800',
       onClick: () => onNavigate('inward'),
-    },
-    {
-      label: t('dashboard', 'pendingPayments'),
-      value: formatCurrency(stats.pendingPartyPayments, currency),
-      icon: CreditCard,
-      borderTop: 'border-t-rose-500',
-      iconBg: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100',
-      valueColor: 'text-rose-700',
-      onClick: () => onNavigate('ledger', 'ledger'),
-    },
-    {
-      label: t('dashboard', 'paymentsReceived'),
-      value: formatCurrency(stats.totalPaymentsReceived, currency),
-      icon: CreditCard,
-      borderTop: 'border-t-emerald-600',
-      iconBg: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100',
-      valueColor: 'text-emerald-700',
-      onClick: () => onNavigate('ledger', 'payments'),
-    },
-    {
-      label: t('dashboard', 'warehouseIncome'),
-      value: formatCurrency(stats.totalIncome, currency),
-      icon: TrendingUp,
-      borderTop: 'border-t-blue-600',
-      iconBg: 'bg-blue-50 text-blue-600 ring-1 ring-blue-100',
-      valueColor: 'text-blue-700',
-      onClick: () => onNavigate('ledger', 'finance'),
-    },
-    {
-      label: t('dashboard', 'warehouseExpenses'),
-      value: formatCurrency(stats.totalExpenses, currency),
-      icon: Wallet,
-      borderTop: 'border-t-orange-500',
-      iconBg: 'bg-orange-50 text-orange-600 ring-1 ring-orange-100',
-      valueColor: 'text-orange-700',
-      onClick: () => onNavigate('ledger', 'finance'),
     },
   ];
 
@@ -334,43 +307,45 @@ export const DashboardModule: React.FC<{
 
   return (
     <div className="space-y-5">
-      {/* Executive Gradient Hero Banner */}
-      <div className="hero-gradient animate-fade-up relative overflow-hidden rounded-2xl p-5 text-white shadow-lg shadow-indigo-950/15 sm:p-6">
-        {/* Soft Ambient Floating Orbs */}
-        <div className="animate-float-slow pointer-events-none absolute -end-10 -top-12 h-48 w-48 rounded-full bg-sky-400/20 blur-3xl" />
-        <div className="animate-float-delayed pointer-events-none absolute -bottom-16 start-1/3 h-44 w-44 rounded-full bg-emerald-400/15 blur-3xl" />
+      {/* Executive Hero Banner — Matching Stunweb Tech Warehouse Theme */}
+      <div className="animate-fade-up relative overflow-hidden rounded-2xl bg-[#0a1628] p-5 text-white shadow-lg shadow-slate-900/15 sm:p-6">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25"
+          style={{ backgroundImage: "url('/warehouse-login-bg.jpg')" }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#081221]/95 via-[#0f223d]/85 to-[#0b192e]/80" />
 
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="mb-1.5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-[11px] font-medium text-sky-100 backdrop-blur-sm">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-[11px] font-medium text-sky-100 backdrop-blur-sm">
               <span className="animate-pulse-soft inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
               {t('app', 'welcome')}, {currentUser?.fullName || 'Admin'}
             </div>
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
               {t('dashboard', 'title')}
             </h1>
-            <p className="mt-1 max-w-2xl text-xs text-sky-100/80">{t('dashboard', 'subtitle')}</p>
+            <p className="mt-1 max-w-2xl text-xs text-slate-300/90">{t('dashboard', 'subtitle')}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onNavigate('inward')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-emerald-950/30 transition-all hover:-translate-y-0.5 hover:from-emerald-400 hover:to-teal-400"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#0f1e36] shadow-sm transition-all hover:bg-sky-50"
             >
               + {t('inward', 'newReceipt')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('dispatch')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm transition-all hover:bg-white/20"
             >
               + {t('dispatch', 'newDispatch')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('ledger', 'payments')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-md shadow-amber-950/30 transition-all hover:-translate-y-0.5 hover:from-amber-300 hover:to-orange-400"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm transition-all hover:bg-white/20"
             >
               + {t('payments', 'recordPayment')}
             </button>
@@ -378,15 +353,15 @@ export const DashboardModule: React.FC<{
         </div>
       </div>
 
-      {/* Dashboard Sub-Tabs */}
-      <div className="flex flex-wrap gap-2">
+      {/* Clean Segmented Tab Switcher */}
+      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
         <button
           type="button"
           onClick={() => setDashTab('overview')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition-all ${
             dashTab === 'overview'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-indigo-500/30'
-              : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50/40'
+              ? 'bg-white text-[#0f1e36] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -395,10 +370,10 @@ export const DashboardModule: React.FC<{
         <button
           type="button"
           onClick={() => setDashTab('ranking')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition-all ${
             dashTab === 'ranking'
-              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/30'
-              : 'border border-slate-200 bg-white text-slate-600 hover:border-amber-200 hover:bg-amber-50/40'
+              ? 'bg-white text-[#0f1e36] shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Award className="h-3.5 w-3.5" />
@@ -413,31 +388,31 @@ export const DashboardModule: React.FC<{
       ) : (
         <>
           {!stats.hasData && (
-            <div className="animate-fade-up rounded-xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-teal-50 p-5 shadow-xs">
+            <div className="animate-fade-up rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">{t('dashboard', 'emptyStateTitle')}</h3>
-                  <p className="mt-0.5 text-xs text-slate-600">{t('dashboard', 'emptyStateHint')}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{t('dashboard', 'emptyStateHint')}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => onNavigate('warehouses', 'setup')}
-                    className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                   >
                     1. {t('warehouses', 'addWarehouse')}
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('parties')}
-                    className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                   >
                     2. {t('parties', 'addParty')}
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('inward')}
-                    className="rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
+                    className="rounded-lg bg-[#0f1e36] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#172d4f]"
                   >
                     3. {t('inward', 'newReceipt')}
                   </button>
@@ -446,76 +421,97 @@ export const DashboardModule: React.FC<{
             </div>
           )}
 
-          {/* Colorful Animated KPI Grid */}
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {kpis.map((kpi, idx) => {
+          {/* Row 1: 4 Primary Executive KPIs (Clean, Calm, Enterprise Hierarchy) */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {primaryKpis.map((kpi, idx) => {
               const Icon = kpi.icon;
               return (
                 <button
                   key={idx}
                   type="button"
                   onClick={kpi.onClick}
-                  style={{ animationDelay: `${idx * 35}ms` }}
-                  className={`animate-fade-up hover-lift group relative rounded-xl border border-slate-200/80 border-t-4 ${kpi.borderTop} bg-white/95 p-4 text-start shadow-xs`}
+                  style={{ animationDelay: `${idx * 40}ms` }}
+                  className="animate-fade-up group flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white p-5 text-start shadow-xs transition-all hover:border-slate-300 hover:shadow-md"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-500">{kpi.label}</span>
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-110 ${kpi.iconBg}`}
-                    >
+                    <span className="text-xs font-medium text-slate-500">{kpi.label}</span>
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${kpi.iconBg}`}>
                       <Icon className="h-4.5 w-4.5" />
                     </div>
                   </div>
-                  <div className="mt-2.5 flex items-end justify-between">
-                    <div className={`text-lg font-bold tabular-nums ${kpi.valueColor}`}>{kpi.value}</div>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-slate-300 transition-colors group-hover:text-blue-500" />
+                  <div className={`mt-3 text-2xl font-bold tabular-nums tracking-tight ${kpi.valueColor}`}>
+                    {kpi.value}
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                    <span className="truncate">{kpi.sub}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-300 transition-colors group-hover:text-[#0f1e36]" />
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Net Profit Highlight + Animated Warehouse Stock Bars */}
+          {/* Row 2: Compact Operations Summary Strip */}
+          <div className="animate-fade-up rounded-xl border border-slate-200/80 bg-white p-2 shadow-xs">
+            <div className="grid grid-cols-2 divide-slate-100 sm:grid-cols-4 lg:grid-cols-7 lg:divide-x">
+              {opsMetrics.map((m, idx) => {
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={m.onClick}
+                    className="flex flex-col items-start rounded-lg px-3.5 py-2.5 text-start transition-colors hover:bg-slate-50"
+                  >
+                    <span className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                      <Icon className="h-3.5 w-3.5 text-slate-400" />
+                      <span className="truncate">{m.label}</span>
+                    </span>
+                    <span className="mt-1 text-base font-bold tabular-nums text-slate-900">{m.value}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 3: Sleek Midnight Navy Balance Card + Warehouse Stock Distribution */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div
-              className={`animate-fade-up hover-lift rounded-xl p-5 text-white shadow-md lg:col-span-1 ${
-                stats.netProfit >= 0
-                  ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 shadow-emerald-900/15'
-                  : 'bg-gradient-to-br from-rose-600 via-red-600 to-orange-600 shadow-rose-900/15'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-white/85">{t('dashboard', 'netProfit')}</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15">
-                  <TrendingUp className="h-4 w-4 text-white" />
+            <div className="animate-fade-up flex flex-col justify-between rounded-xl bg-gradient-to-br from-[#0f1e36] via-[#152a4a] to-[#0b1629] p-5 text-white shadow-md shadow-slate-900/15 lg:col-span-1">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-sky-200/90">{t('dashboard', 'netProfit')}</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10">
+                    <TrendingUp className="h-4 w-4 text-sky-300" />
+                  </div>
                 </div>
-              </div>
-              <div className="mt-3 text-3xl font-bold tabular-nums tracking-tight">
-                {formatCurrency(stats.netProfit, currency)}
-              </div>
-
-              {/* Income vs Expense Ratio Bar */}
-              <div className="mt-4">
-                <div className="mb-1 flex justify-between text-[11px] text-white/85">
-                  <span>Income ({incomePercent}%)</span>
-                  <span>Expense ({100 - incomePercent}%)</span>
-                </div>
-                <div className="flex h-2 w-full overflow-hidden rounded-full bg-black/20">
-                  <div
-                    className="animate-bar-grow h-full bg-white/90"
-                    style={{ width: `${incomePercent}%` }}
-                  />
+                <div className={`mt-3 text-3xl font-bold tabular-nums tracking-tight ${stats.netProfit < 0 ? 'text-rose-300' : 'text-white'}`}>
+                  {formatCurrency(stats.netProfit, currency)}
                 </div>
               </div>
 
-              <div className="mt-4 space-y-1.5 border-t border-white/20 pt-3 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-white/80">{t('dashboard', 'warehouseIncome')}</span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(stats.totalIncome, currency)}</span>
+              <div>
+                <div className="mt-5">
+                  <div className="mb-1.5 flex justify-between text-[11px] text-slate-300">
+                    <span>Income ({incomePercent}%)</span>
+                    <span>Expense ({100 - incomePercent}%)</span>
+                  </div>
+                  <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/15">
+                    <div
+                      className="animate-bar-grow h-full bg-sky-400"
+                      style={{ width: `${incomePercent}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-white/80">{t('dashboard', 'warehouseExpenses')}</span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(stats.totalExpenses, currency)}</span>
+
+                <div className="mt-4 space-y-2 border-t border-white/10 pt-3.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">{t('dashboard', 'warehouseIncome')}</span>
+                    <span className="font-semibold tabular-nums text-emerald-300">{formatCurrency(stats.totalIncome, currency)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">{t('dashboard', 'warehouseExpenses')}</span>
+                    <span className="font-semibold tabular-nums text-slate-100">{formatCurrency(stats.totalExpenses, currency)}</span>
+                  </div>
                 </div>
               </div>
             </div>

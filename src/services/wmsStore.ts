@@ -711,6 +711,7 @@ export function createDispatchReceipt(
     vehicleNumber: string;
     driverName: string;
     driverMobile: string;
+    destinationCompany?: string;
     remarks: string;
     items: DispatchItemDraft[];
     expenses: DispatchExpenseDraft[];
@@ -793,6 +794,7 @@ export function createDispatchReceipt(
     vehicleNumber: payload.vehicleNumber.trim().toUpperCase(),
     driverName: payload.driverName.trim(),
     driverMobile: payload.driverMobile.trim(),
+    destinationCompany: (payload.destinationCompany ?? '').trim(),
     remarks: payload.remarks.trim(),
     totalDispatchedQty,
     totalExpenses,

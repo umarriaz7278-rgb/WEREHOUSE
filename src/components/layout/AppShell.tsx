@@ -143,8 +143,8 @@ export const AppShell: React.FC<{
             <BarChart3 className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold tracking-tight text-white">{t('app', 'brand')}</div>
-            <div className="flex items-center gap-1.5 truncate text-[10px] text-sky-200/80">
+            <div className="text-[12.5px] font-bold leading-tight tracking-tight text-white">{t('app', 'brand')}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10px] text-sky-200/80">
               <span className="animate-pulse-soft inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
               {activeCompany?.companyCode || 'SAAS'}
             </div>

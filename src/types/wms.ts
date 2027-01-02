@@ -361,6 +361,7 @@ export interface DispatchReceipt {
   vehicleNumber: string;
   driverName: string;
   driverMobile: string;
+  destinationCompany?: string;
   remarks: string;
   totalDispatchedQty: number;
   totalExpenses: number;

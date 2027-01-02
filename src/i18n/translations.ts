@@ -4,7 +4,7 @@ export type TranslationDict = typeof enTranslations;
 
 export const enTranslations = {
   app: {
-    brand: 'VaultWMS',
+    brand: 'Stunweb Warehouse System',
     tagline: 'Enterprise 3PL Warehouse Management',
     thirdPartyNotice: '3PL Custody Mode: Stored goods remain property of respective parties',
     searchPlaceholder: 'Search party, phone, container, vehicle, receipt, item, warehouse...',
@@ -241,6 +241,8 @@ export const enTranslations = {
     totalExpenses: 'Total Outward Expenses',
     saveDispatch: 'Approve & Save Dispatch Receipt',
     exceedsStockError: 'Dispatch quantity cannot exceed available stock!',
+    destinationCompany: 'Dispatched To (Company)',
+    destinationPlaceholder: 'e.g. Al-Rehman Traders / City Goods',
   },
   transfers: {
     title: 'Stock Transfer Management',
@@ -414,7 +416,7 @@ export const enTranslations = {
 
 export const urTranslations: Record<keyof TranslationDict, Record<string, string>> = {
   app: {
-    brand: 'والٹ ڈبلیو ایم ایس',
+    brand: 'اسٹن ویب ویئرہاؤس سسٹم',
     tagline: 'انٹرپرائز تھرڈ پارٹی ویئرہاؤس مینجمنٹ',
     thirdPartyNotice: 'تھرڈ پارٹی کسٹڈی موڈ: ذخیرہ شدہ سامان اصل پارٹیوں کی ملکیت رہتا ہے',
     searchPlaceholder: 'پارٹی، فون، کنٹینر، گاڑی، رسید، آئٹم یا گودام تلاش کریں...',
@@ -651,6 +653,8 @@ export const urTranslations: Record<keyof TranslationDict, Record<string, string
     totalExpenses: 'کل آؤٹ ورڈ اخراجات',
     saveDispatch: 'ڈسپیچ رسید منظور اور محفوظ کریں',
     exceedsStockError: 'ترسیل کی مقدار دستیاب اسٹاک سے زیادہ نہیں ہو سکتی!',
+    destinationCompany: 'کس کمپنی کو بھیجا گیا',
+    destinationPlaceholder: 'مثلاً الرحمن ٹریڈرز / سٹی گڈز',
   },
   transfers: {
     title: 'اسٹاک منتقلی مینجمنٹ',

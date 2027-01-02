@@ -40,6 +40,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [driverName, setDriverName] = useState('');
   const [driverMobile, setDriverMobile] = useState('');
+  const [destinationCompany, setDestinationCompany] = useState('');
   const [remarks, setRemarks] = useState('');
   const [lotQtys, setLotQtys] = useState<Record<string, number>>({});
   const [expenses, setExpenses] = useState<DispatchExpenseDraft[]>([]);
@@ -51,6 +52,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
     setVehicleNumber('');
     setDriverName('');
     setDriverMobile('');
+    setDestinationCompany('');
     setRemarks('');
     setLotQtys({});
     setExpenses([
@@ -94,6 +96,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
         vehicleNumber,
         driverName,
         driverMobile,
+        destinationCompany,
         remarks,
         items,
         expenses,
@@ -117,7 +120,8 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
         d.receiptNumber.toLowerCase().includes(q) ||
         d.containerNumber.toLowerCase().includes(q) ||
         d.vehicleNumber.toLowerCase().includes(q) ||
-        partyName.includes(q)
+        partyName.includes(q) ||
+        (d.destinationCompany ?? '').toLowerCase().includes(q)
       );
     });
 
@@ -144,6 +148,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
         { label: 'Container #', value: d.containerNumber },
         { label: 'Vehicle #', value: d.vehicleNumber },
         { label: 'Driver', value: `${d.driverName || '—'} (${d.driverMobile || '—'})` },
+        { label: 'Dispatched To', value: d.destinationCompany || '—' },
         { label: 'Warehouse', value: warehouses.find((w) => w.id === d.warehouseId)?.name ?? '—' },
         { label: 'Total Qty', value: formatNumber(d.totalDispatchedQty) },
       ],
@@ -199,7 +204,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search dispatch #, container #, vehicle #, party..."
+            placeholder="Search dispatch #, container #, vehicle #, party, company..."
             className="h-8 w-full max-w-sm rounded-md border border-slate-200 px-3 text-xs outline-none focus:border-[#0f1e36]"
           />
         </div>
@@ -211,6 +216,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
                 <th className="px-3 py-2 text-start font-medium">{t('dispatch', 'receiptNumber')}</th>
                 <th className="px-3 py-2 text-start font-medium">{t('app', 'date')}</th>
                 <th className="px-3 py-2 text-start font-medium">{t('inward', 'party')}</th>
+                <th className="px-3 py-2 text-start font-medium">{t('dispatch', 'destinationCompany')}</th>
                 <th className="px-3 py-2 text-start font-medium">{t('stock', 'inwardRef')}</th>
                 <th className="px-3 py-2 text-start font-medium">{t('stock', 'container')}</th>
                 <th className="px-3 py-2 text-start font-medium">{t('inward', 'vehicleNumber')}</th>
@@ -223,7 +229,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
             <tbody className="divide-y divide-slate-100">
               {dispatches.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-slate-400">
+                  <td colSpan={11} className="px-3 py-8 text-center text-slate-400">
                     {t('app', 'noResults')}
                   </td>
                 </tr>
@@ -233,6 +239,7 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
                     <td className="px-3 py-2 font-mono text-[11px] font-semibold text-[#0f1e36]">{d.receiptNumber}</td>
                     <td className="px-3 py-2 text-slate-600">{formatDate(d.dispatchedAt, activeCompany?.dateFormat, true)}</td>
                     <td className="px-3 py-2 font-medium text-slate-900">{parties.find((p) => p.id === d.partyId)?.name ?? '—'}</td>
+                    <td className="px-3 py-2 font-medium text-indigo-700">{d.destinationCompany || '—'}</td>
                     <td className="px-3 py-2 font-mono text-[11px] text-slate-600">{d.inwardReceiptNumber}</td>
                     <td className="px-3 py-2 font-mono text-slate-700">{d.containerNumber}</td>
                     <td className="px-3 py-2 font-mono text-slate-600">{d.vehicleNumber}</td>
@@ -290,6 +297,16 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">{t('inward', 'driverMobile')}</label>
               <input type="text" value={driverMobile} onChange={(e) => setDriverMobile(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs outline-none focus:border-[#0f1e36]" />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-xs font-medium text-indigo-700">{t('dispatch', 'destinationCompany')}</label>
+              <input
+                type="text"
+                value={destinationCompany}
+                onChange={(e) => setDestinationCompany(e.target.value)}
+                placeholder={t('dispatch', 'destinationPlaceholder')}
+                className="h-9 w-full rounded-md border border-indigo-200 bg-indigo-50/30 px-3 text-xs outline-none focus:border-indigo-600 focus:bg-white"
+              />
             </div>
           </div>
 
@@ -471,12 +488,20 @@ export const DispatchModule: React.FC<{ preselectedInwardId?: string | null; cle
                 <div className="w-[55%] bg-emerald-500" />
                 <div className="w-[45%] bg-indigo-600" />
               </div>
-              <div className="border-b border-indigo-100 bg-indigo-50/60 px-4 py-2.5">
-                <div className="text-[10px] font-bold uppercase tracking-wide text-indigo-700">Party / Goods Owner</div>
-                <div className="text-sm font-bold text-slate-900">
-                  {dParty?.name ?? '—'} {dParty?.partyCode ? `(${dParty.partyCode})` : ''}
+              <div className="grid grid-cols-1 gap-3 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2.5 sm:grid-cols-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-indigo-700">Party / Goods Owner</div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {dParty?.name ?? '—'} {dParty?.partyCode ? `(${dParty.partyCode})` : ''}
+                  </div>
+                  {dParty?.mobile && <div className="text-[11px] text-slate-600">Phone: {dParty.mobile}</div>}
                 </div>
-                {dParty?.mobile && <div className="text-[11px] text-slate-600">Phone: {dParty.mobile}</div>}
+                {viewDispatch.destinationCompany && (
+                  <div className="sm:border-s sm:border-indigo-200 sm:ps-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-teal-700">{t('dispatch', 'destinationCompany')}</div>
+                    <div className="text-sm font-bold text-slate-900">{viewDispatch.destinationCompany}</div>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 sm:grid-cols-3">
                 <div><span className="text-slate-500">Inward Ref:</span> <strong>{viewDispatch.inwardReceiptNumber}</strong></div>

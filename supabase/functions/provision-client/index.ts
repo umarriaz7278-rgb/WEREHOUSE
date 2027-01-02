@@ -70,6 +70,49 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ ok: true });
   }
 
+  if (body.action === 'delete_client') {
+    const companyId = typeof body.companyId === 'string' ? body.companyId.trim() : '';
+    if (!companyId) {
+      return jsonResponse({ error: 'Company ID is required.' }, 400);
+    }
+
+    const { data: companyRow, error: companyLookupError } = await admin
+      .from('companies')
+      .select('id, name')
+      .eq('id', companyId)
+      .maybeSingle();
+    if (companyLookupError || !companyRow) {
+      return jsonResponse({ error: 'Client company was not found.' }, 404);
+    }
+
+    const { data: tenantUsers, error: usersError } = await admin
+      .from('app_users')
+      .select('id, auth_user_id, role')
+      .eq('company_id', companyId);
+    if (usersError) {
+      return jsonResponse({ error: `Could not inspect client users: ${usersError.message}` }, 500);
+    }
+
+    if ((tenantUsers ?? []).some((u) => u.role === 'super_admin')) {
+      return jsonResponse({ error: 'Cannot delete a company linked to a Super Admin account.' }, 403);
+    }
+
+    const authUserIds = (tenantUsers ?? [])
+      .map((u) => u.auth_user_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+    const { error: deleteCompanyError } = await admin.from('companies').delete().eq('id', companyId);
+    if (deleteCompanyError) {
+      return jsonResponse({ error: `Client company could not be deleted: ${deleteCompanyError.message}` }, 500);
+    }
+
+    for (const uid of authUserIds) {
+      await admin.auth.admin.deleteUser(uid);
+    }
+
+    return jsonResponse({ ok: true, deletedCompanyId: companyId, deletedCompanyName: companyRow.name });
+  }
+
   const companyName = typeof body.companyName === 'string' ? body.companyName.trim() : '';
   const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';

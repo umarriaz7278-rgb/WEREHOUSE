@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
+import { Building2, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Ticket, Trash2 } from 'lucide-react';
 import { Card, Modal, PageHeader, StatusBadge } from '../components/ui/Primitives';
 import { useWms } from '../context/WmsContext';
 import { appendActivity, createInvitationLink, getCompanySubscriptionStatus, saveDatabase } from '../services/wmsStore';
@@ -71,10 +71,30 @@ export const SuperAdminModule: React.FC = () => {
     );
   }
 
+  const extractFunctionError = async (error: unknown, fallback: string): Promise<string> => {
+    if (error && typeof error === 'object' && 'context' in error) {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        try {
+          const data = (await ctx.json()) as { error?: string };
+          if (data?.error) return data.error;
+        } catch {
+          // ignore JSON parse failure
+        }
+      }
+    }
+    return error instanceof Error ? error.message : fallback;
+  };
+
   const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isCloudMode()) {
       const client = getSupabaseClient();
+      const cleanUsername = clientUsername.trim().toLowerCase();
+      if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+        notify('error', 'Username must be 3–32 characters using only letters, numbers, dot (.), underscore (_), or hyphen (-) — no spaces.');
+        return;
+      }
       if (!client || clientPassword.length < 12) {
         notify('error', 'Use a password with at least 12 characters.');
         return;
@@ -85,7 +105,7 @@ export const SuperAdminModule: React.FC = () => {
         const { error } = await client.functions.invoke('provision-client', {
           body: {
             companyName: companyNameHint,
-            username: clientUsername,
+            username: cleanUsername,
             fullName: clientFullName,
             password: clientPassword,
             email: customerEmail,
@@ -97,7 +117,10 @@ export const SuperAdminModule: React.FC = () => {
             maxUsers: Number(maxUsers) || 1,
           },
         });
-        if (error) throw error;
+        if (error) {
+          const message = await extractFunctionError(error, 'Client account could not be created.');
+          throw new Error(message);
+        }
 
         const refreshed = await loadAuthenticatedWorkspace();
         if (refreshed) setDb(refreshed.database);
@@ -110,7 +133,7 @@ export const SuperAdminModule: React.FC = () => {
         setCustomerPhone('');
         setAllowAdditionalUsers(false);
         setMaxUsers('5');
-        notify('success', `Client ${clientUsername} created. Share the login details securely.`);
+        notify('success', `Client ${cleanUsername} created. Share the login details securely.`);
       } catch (error) {
         notify('error', error instanceof Error ? error.message : 'Client account could not be created.');
       } finally {
@@ -150,6 +173,79 @@ export const SuperAdminModule: React.FC = () => {
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const deleteClientCompany = async (companyId: string, companyName: string) => {
+    if (isCloudMode()) {
+      const client = getSupabaseClient();
+      if (!client) {
+        notify('error', 'Supabase client is not configured.');
+        return;
+      }
+      setBusyActionId(companyId);
+      try {
+        const { error } = await client.functions.invoke('provision-client', {
+          body: { action: 'delete_client', companyId },
+        });
+        if (error) {
+          const message = await extractFunctionError(error, 'Client company could not be deleted.');
+          throw new Error(message);
+        }
+        await logSuperAdminActivityInSupabase(
+          currentUser,
+          'DELETE_COMPANY',
+          `Deleted client company ${companyName} (${companyId})`,
+          null
+        );
+        const refreshed = await loadAuthenticatedWorkspace();
+        if (refreshed) setDb(refreshed.database);
+        notify('success', `Client "${companyName}" deleted permanently.`);
+      } catch (error) {
+        notify('error', error instanceof Error ? error.message : 'Client company could not be deleted.');
+      } finally {
+        setBusyActionId(null);
+      }
+      return;
+    }
+
+    let next = {
+      ...db,
+      companies: db.companies.filter((c) => c.id !== companyId),
+      subscriptions: db.subscriptions.filter((s) => s.companyId !== companyId),
+      users: db.users.filter((u) => u.companyId !== companyId),
+      warehouses: db.warehouses.filter((x) => x.companyId !== companyId),
+      warehouseLocations: db.warehouseLocations.filter((x) => x.companyId !== companyId),
+      parties: db.parties.filter((x) => x.companyId !== companyId),
+      suppliers: db.suppliers.filter((x) => x.companyId !== companyId),
+      itemsMaster: db.itemsMaster.filter((x) => x.companyId !== companyId),
+      cashBankAccounts: db.cashBankAccounts.filter((x) => x.companyId !== companyId),
+      storageRateRules: db.storageRateRules.filter((x) => x.companyId !== companyId),
+      inwardReceipts: db.inwardReceipts.filter((x) => x.companyId !== companyId),
+      inwardItems: db.inwardItems.filter((x) => x.companyId !== companyId),
+      inwardExpenses: db.inwardExpenses.filter((x) => x.companyId !== companyId),
+      stockLots: db.stockLots.filter((x) => x.companyId !== companyId),
+      dispatchReceipts: db.dispatchReceipts.filter((x) => x.companyId !== companyId),
+      dispatchItems: db.dispatchItems.filter((x) => x.companyId !== companyId),
+      dispatchExpenses: db.dispatchExpenses.filter((x) => x.companyId !== companyId),
+      stockTransfers: db.stockTransfers.filter((x) => x.companyId !== companyId),
+      stockAdjustments: db.stockAdjustments.filter((x) => x.companyId !== companyId),
+      partyLedgerEntries: db.partyLedgerEntries.filter((x) => x.companyId !== companyId),
+      paymentReceipts: db.paymentReceipts.filter((x) => x.companyId !== companyId),
+      storageBillingRecords: db.storageBillingRecords.filter((x) => x.companyId !== companyId),
+      incomeExpenseEntries: db.incomeExpenseEntries.filter((x) => x.companyId !== companyId),
+      pageSecurityRules: db.pageSecurityRules.filter((x) => x.companyId !== companyId),
+    };
+    next = appendActivity(
+      next,
+      currentUser,
+      'Super Admin',
+      'DELETE_COMPANY',
+      `Deleted client company ${companyName} (${companyId})`,
+      null
+    );
+    saveDatabase(next);
+    setDb(next);
+    notify('success', `Client "${companyName}" deleted permanently.`);
   };
 
   const toggleCompanyStatus = async (companyId: string, status: 'active' | 'inactive' | 'suspended') => {
@@ -534,6 +630,22 @@ export const SuperAdminModule: React.FC = () => {
                           >
                             <KeyRound className="h-3 w-3" /> Reset PW
                           </button>
+                          <button
+                            type="button"
+                            disabled={busyActionId === c.id}
+                            onClick={() =>
+                              confirmAction({
+                                title: 'Delete Client Company',
+                                danger: true,
+                                message: `Permanently delete "${c.name}" (${c.companyCode}) and ALL its warehouses, parties, stock, receipts, ledgers, subscriptions, and login users? This action cannot be undone.`,
+                                onConfirm: () => deleteClientCompany(c.id, c.name),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                            title="Delete client permanently"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -690,7 +802,19 @@ export const SuperAdminModule: React.FC = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Client Username</label>
-                <input type="text" required minLength={3} maxLength={32} pattern="[A-Za-z0-9._-]+" value={clientUsername} onChange={(e) => setClientUsername(e.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs" />
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={32}
+                  pattern="[A-Za-z0-9._-]+"
+                  placeholder="e.g. safeer_shaheen"
+                  title="Use 3-32 letters, numbers, dot, underscore, or hyphen (no spaces)."
+                  value={clientUsername}
+                  onChange={(e) => setClientUsername(e.target.value.replace(/\s+/g, ''))}
+                  className="h-9 w-full rounded-md border border-slate-300 px-3 text-xs"
+                />
+                <p className="mt-1 text-[10px] text-slate-500">No spaces (letters, numbers, ., _, -)</p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Client Admin Name</label>
